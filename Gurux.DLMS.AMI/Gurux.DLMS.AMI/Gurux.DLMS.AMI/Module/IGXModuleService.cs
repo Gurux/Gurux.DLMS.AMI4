@@ -74,7 +74,12 @@ public interface IGXModuleService
     /// <param name="developmentPath">The development path.</param>
     /// <param name="cancellationToken">Token used to cancel the operation.</param>
     Task<List<GXModule>> RefreshAsync(ClaimsPrincipal? user, string developmentPath, CancellationToken cancellationToken = default);
-    /// <summary>Retains inspected module packages for application before the next startup.</summary>
+    /// <summary>Retains and validates module packages, then replaces affected generations without restarting the host.</summary>
+    /// <param name="packages">Replacement archives and their expected installed and selected versions.</param>
+    /// <param name="cancellationToken">Cancels preparation and activation; predecessor recovery continues after shutdown begins.</param>
+    /// <returns>A task that completes after installation, or after durable acceptance when the current invocation must drain first.</returns>
+    /// <remarks>Accepted updates that require the current module invocation to return report completion through the update journal.</remarks>
+    /// <exception cref="InvalidOperationException">A replacement cannot be applied or restored safely.</exception>
     Task QueueModuleUpdatesAsync(IReadOnlyList<Gurux.DLMS.AMI.Server.Module.GXModuleUpdatePackage> packages, CancellationToken cancellationToken = default);
     /// <summary>Performs the start configured modules operation.</summary>
     /// <param name="cancellationToken">Token used to cancel the operation.</param>

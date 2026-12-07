@@ -272,6 +272,7 @@ internal sealed partial class GXModuleService : IGXModuleService, IDisposable
     /// <inheritdoc />
     public async Task EnableModuleAsync(ClaimsPrincipal? user, GXModule module, CancellationToken cancellationToken = default)
     {
+        using var mutation = await LockModuleChangesAsync(cancellationToken);
         var gate = _gates.GetOrAdd(module.Id, _ => new SemaphoreSlim(1));
         await gate.WaitAsync(cancellationToken);
         try
@@ -548,6 +549,7 @@ internal sealed partial class GXModuleService : IGXModuleService, IDisposable
     /// <inheritdoc />
     public async Task<AmiModuleState> DisableModuleAsync(ClaimsPrincipal? user, GXModule module, CancellationToken cancellationToken = default)
     {
+        using var mutation = await LockModuleChangesAsync(cancellationToken);
         var gate = _gates.GetOrAdd(module.Id, _ => new SemaphoreSlim(1));
         await gate.WaitAsync(cancellationToken);
         try
@@ -565,6 +567,7 @@ internal sealed partial class GXModuleService : IGXModuleService, IDisposable
     /// <inheritdoc />
     public async Task UpdateModuleSettingsAsync(GXModule module, CancellationToken cancellationToken = default)
     {
+        using var mutation = await LockModuleChangesAsync(cancellationToken);
         var gate = _gates.GetOrAdd(module.Id, _ => new SemaphoreSlim(1));
         await gate.WaitAsync(cancellationToken);
         try
@@ -583,6 +586,7 @@ internal sealed partial class GXModuleService : IGXModuleService, IDisposable
     /// <inheritdoc />
     public async Task DeleteModuleAsync(GXModule module, CancellationToken cancellationToken = default, AmiModuleUninstallOptions? uninstallOptions = null)
     {
+        using var mutation = await LockModuleChangesAsync(cancellationToken);
         uninstallOptions ??= new();
         uninstallOptions.Validate();
         if (_runtime.GetManifest(module.Id)?.State == AmiModuleState.Stopping)
@@ -693,7 +697,8 @@ internal sealed partial class GXModuleService : IGXModuleService, IDisposable
                     await QueueModuleUpdatesAsync([new(selected.Module.Id,
                         GXModuleDependencyValidator.ReadCompatibilityVersion(selected.Module.GetType().Assembly), compressedFile,
                         current.ReleaseVersion ?? current.Version, current.Name)], cancellationToken);
-                    return [current];
+                    return [await AmiModuleSettingsStorage.ReadModuleAsync(connection, selected.Module.Id, cancellationToken)
+                        ?? throw new InvalidOperationException(LiveUpdateMessage("ModuleUpdateRecordMissing"))];
                 }
             }
             return [await InstallCandidateAsync(user, selected.File, temporary, true, cancellationToken)];
@@ -751,6 +756,7 @@ internal sealed partial class GXModuleService : IGXModuleService, IDisposable
     /// <returns>The persisted module record produced by installation.</returns>
     private async Task<GXModule> InstallCandidateAsync(ClaimsPrincipal? user, string file, string sourceRoot, bool managed, CancellationToken cancellationToken)
     {
+        using var mutation = await LockModuleChangesAsync(cancellationToken);
         var (descriptor, inspection) = Load(file);
         string id, version, name, description;
         string? protocols, icon;

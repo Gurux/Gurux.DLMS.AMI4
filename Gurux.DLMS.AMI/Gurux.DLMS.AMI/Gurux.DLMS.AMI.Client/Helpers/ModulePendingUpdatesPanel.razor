@@ -40,10 +40,10 @@
 @implements IDisposable
 
 @if (_status != null && _status.Modules.Any(item => ModuleId == null || item.Id == ModuleId) &&
-    _status.State is "PendingRestart" or "Applying" or "Failed")
+    _status.State is "PendingRestart" or "PendingApply" or "Applying" or "Failed")
 {
     <section class="alert @(_status.State == "Failed" ? "alert-danger" : "alert-info") module-pending-updates" aria-live="polite">
-        <p><strong>@(_status.State == "Failed" ? Properties.Resources.ModuleUpdateFailed : Properties.Resources.ModuleUpdateRestartRequired)</strong></p>
+        <p><strong>@(_status.State == "Failed" ? Properties.Resources.ModuleUpdateFailed : _status.State == "PendingRestart" ? Properties.Resources.ModuleUpdateRestartRequired : Properties.Resources.UpdatingModule)</strong></p>
         <ul>
             @foreach (var module in _status.Modules.Where(item => ModuleId == null || item.Id == ModuleId))
             {
@@ -76,11 +76,26 @@
     [CascadingParameter]
     public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
 
+    /// <summary>Restricts the displayed batch entries to one module when supplied.</summary>
     [Parameter] public string? ModuleId { get; set; }
+    /// <summary>Notifies the containing view after an applied update can be displayed.</summary>
     [Parameter] public EventCallback OnApplied { get; set; }
+    /// <summary>Latest authorized view of the durable update journal.</summary>
     private GXModulePendingUpdateStatus? _status;
+    /// <summary>Cancels pending HTTP requests and live-update polling when the component is disposed.</summary>
     private readonly CancellationTokenSource _lifetime = new();
-    private bool _authorized, _canRestart, _busy, _restarting, _disposed;
+    /// <summary>Indicates that the current identity may inspect module installation progress.</summary>
+    private bool _authorized;
+    /// <summary>Indicates that the current identity may restart the host for a legacy pending batch.</summary>
+    private bool _canRestart;
+    /// <summary>Prevents overlapping cancel or restart actions.</summary>
+    private bool _busy;
+    /// <summary>Indicates that a requested legacy host restart is being monitored.</summary>
+    private bool _restarting;
+    /// <summary>Prevents state updates after the component has left the page.</summary>
+    private bool _disposed;
+    /// <summary>Monitors the accepted live update until its journal reaches a terminal state.</summary>
+    private Task? _polling;
 
     /// <summary>Defers server requests until the component is interactive.</summary>
     private bool _interactive;
@@ -152,6 +167,10 @@
                 return;
             }
             _status = status;
+            if (status?.State is "PendingApply" or "Applying" && (_polling == null || _polling.IsCompleted))
+            {
+                _polling = TrackLiveUpdateAsync(status.Id, authenticationState);
+            }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
         {
@@ -161,10 +180,50 @@
             Notifications.ReportError(error, "Modules.Pending");
         }
     }
+    /// <summary>Refreshes accepted live-update progress and notifies the parent after installation or recovery finishes.</summary>
+    /// <param name="batchId">Identity of the batch accepted before the originating HTTP invocation drained.</param>
+    /// <param name="authenticationState">Identity snapshot that authorized this polling operation.</param>
+    /// <returns>A task that completes when the batch finishes, changes, or authorization is replaced.</returns>
+    private async Task TrackLiveUpdateAsync(Guid batchId, Task<AuthenticationState> authenticationState)
+    {
+        try
+        {
+            while (!_disposed && _authorized && AuthenticationState == authenticationState &&
+                _status?.Id == batchId && _status.State is "PendingApply" or "Applying")
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), _lifetime.Token);
+                await InvokeAsync(async () =>
+                {
+                    await LoadPendingAsync();
+                    if (!_disposed && _authorized && AuthenticationState == authenticationState)
+                    {
+                        if (_status?.Id == batchId && _status.State is "Succeeded" or "Failed")
+                        {
+                            await OnApplied.InvokeAsync();
+                        }
+                        if (!_disposed)
+                        {
+                            StateHasChanged();
+                        }
+                    }
+                });
+            }
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
+        catch (Exception error)
+        {
+            Notifications.ReportError(error, "Modules.Pending.Live");
+        }
+    }
+
     /// <summary>Reloads pending updates when the refresh button is selected.</summary>
     /// <returns>A task that completes when the refresh finishes.</returns>
     private Task RefreshFromMenuAsync() => LoadPendingAsync();
 
+    /// <summary>Cancels a retained update before application begins.</summary>
+    /// <returns>A task that completes after the operation and status refresh.</returns>
     private async Task CancelAsync()
     {
         if (_busy)
@@ -190,6 +249,8 @@
             _busy = false;
         }
     }
+    /// <summary>Requests restart for a legacy pending batch and waits for its terminal result.</summary>
+    /// <returns>A task that completes after the operation and status refresh.</returns>
     private async Task RestartAsync()
     {
         if (_busy || !_canRestart)
@@ -251,6 +312,7 @@
             _restarting = false;
         }
     }
+    /// <inheritdoc />
     public void Dispose()
     {
         _disposed = true;

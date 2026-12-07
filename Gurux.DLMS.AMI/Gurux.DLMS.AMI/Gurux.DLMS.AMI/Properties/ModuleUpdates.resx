@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="ModuleUpdateRecordMissing" xml:space="preserve">
+    <value>A module selected for update no longer exists.</value>
+  </data>
+  <data name="ModuleUpdateStopIncomplete" xml:space="preserve">
+    <value>A module has not stopped successfully. Its package was not replaced; allow cleanup to finish before retrying the update.</value>
+  </data>
+  <data name="ModuleUpdateFailedRestored" xml:space="preserve">
+    <value>The module update failed. The previous versions and settings were restored.</value>
+  </data>
+  <data name="ModuleUpdateActivationFailed" xml:space="preserve">
+    <value>A module or its dependent failed to remain active after activation.</value>
+  </data>
+  <data name="ModuleUpdateInvalidVersion" xml:space="preserve">
+    <value>The selected version for module '{0}' is invalid.</value>
+  </data>
+  <data name="ModuleUpdateDependencyDisabled" xml:space="preserve">
+    <value>Required module '{0}' is disabled. Enable it before installing module '{1}'.</value>
+  </data>
+  <data name="ModuleUpdateDependencyNotActive" xml:space="preserve">
+    <value>Installed module '{0}' did not become active.</value>
+  </data>
+  <data name="ModuleUpdateInstallFailed" xml:space="preserve">
+    <value>Installing module '{0}' failed: {1}</value>
+  </data>
+  <data name="ModuleUpdateInvalidPackageUrl" xml:space="preserve">
+    <value>The package URL for module '{0}' is invalid.</value>
+  </data>
+  <data name="ModuleUpdatePreparationFailed" xml:space="preserve">
+    <value>The module update could not be prepared. No running module versions were changed.</value>
+  </data>
+  <data name="ModuleUpdateAlreadyPending" xml:space="preserve">
+    <value>A module update is already pending or being applied. Wait for it to finish or cancel the pending update before starting another.</value>
+  </data>
+</root>

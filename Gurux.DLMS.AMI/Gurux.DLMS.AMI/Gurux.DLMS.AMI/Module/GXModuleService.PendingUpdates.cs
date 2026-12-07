@@ -59,10 +59,19 @@ internal sealed partial class GXModuleService
     /// <inheritdoc />
     public async Task QueueModuleUpdatesAsync(IReadOnlyList<GXModuleUpdatePackage> packages, CancellationToken cancellationToken = default)
     {
-        await _pendingUpdates.QueueAsync(packages, cancellationToken, async (batch, token) =>
+        Task? invocationCompletion = null;
+        var queued = await _pendingUpdates.QueueAsync(packages, cancellationToken, async (batch, token) =>
         {
             _ = await ValidatePreparedGraphAsync(batch, token);
+            invocationCompletion = _runtime.GetCurrentInvocationCompletion(batch.RequiredActive.Concat(batch.Packages.Select(package => package.Id)));
+            batch.State = "PendingApply";
         });
+        if (invocationCompletion != null)
+        {
+            ScheduleLiveModuleUpdates(queued.Id, invocationCompletion);
+            return;
+        }
+        await ApplyLiveModuleUpdatesAsync(queued.Id, cancellationToken);
     }
 
     /// <summary>Verifies retained archives and validates the prepared replacement dependency graph against persisted module choices.</summary>
@@ -83,10 +92,6 @@ internal sealed partial class GXModuleService
             if (_developmentModules.ContainsKey(package.Id) || current.Path?.Contains(".development", StringComparison.OrdinalIgnoreCase) == true)
             {
                 throw new InvalidOperationException("Development modules must be rebuilt through their configured source.");
-            }
-            if (GXModuleInstallPlanner.IsExplicitlyDisabled(current))
-            {
-                throw new InvalidOperationException("Enable the module before preparing an update; disabled modules are never enabled implicitly.");
             }
             if (GXModuleInstallPlanner.IsInstalled(current) && package.CurrentVersion != null &&
                 GXReleaseVersionComparer.Instance.Compare(current.ReleaseVersion ?? current.Version, package.CurrentVersion) != 0)
@@ -163,7 +168,8 @@ internal sealed partial class GXModuleService
             }
             prepared.Add(package.Id, description ?? throw new InvalidDataException("The prepared module has no entry point."));
         }
-        var nodes = prepared.Values.ToDictionary(item => item.Candidate.Id, item => item.Candidate, StringComparer.OrdinalIgnoreCase);
+        var nodes = prepared.Values.Where(item => stored.Single(current => current.Id.Equals(item.Candidate.Id, StringComparison.OrdinalIgnoreCase)).Enabled != false)
+            .ToDictionary(item => item.Candidate.Id, item => item.Candidate, StringComparer.OrdinalIgnoreCase);
         foreach (var current in stored.Where(item => item.Enabled == true && GXModuleInstallPlanner.IsInstalled(item) && !nodes.ContainsKey(item.Id)))
         {
             try
@@ -184,7 +190,7 @@ internal sealed partial class GXModuleService
                 // An unrelated pre-existing failed deployment must not prevent updates to healthy modules.
             }
         }
-        var affected = prepared.Keys.Concat(batch.RequiredActive).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var affected = prepared.Keys.Concat(batch.RequiredActive).Where(nodes.ContainsKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
         bool changed;
         do
         {
@@ -241,7 +247,7 @@ internal sealed partial class GXModuleService
                 batch.Error = "An interrupted module update was rolled back before startup. Previous versions were retained.";
                 await _pendingUpdates.SaveAsync(batch, token);
             }
-            if (batch?.State != "PendingRestart")
+            if (batch?.State is not ("PendingRestart" or "PendingApply"))
             {
                 await StartConfiguredModulesCoreAsync(token);
                 return true;
@@ -289,7 +295,7 @@ internal sealed partial class GXModuleService
                         current.ReleaseVersion = package.Version;
                         current.Path = destination;
                         current.FileName = candidate.FileName;
-                        current.Enabled = true;
+                        current.Enabled = package.Previous!.Enabled != false;
                         current.Status = ModuleStatus.Installed | ModuleStatus.Installable;
                         connection.Update(transaction, GXUpdateArgs.Update(current, item => new
                         {
@@ -301,6 +307,7 @@ internal sealed partial class GXModuleService
                 }
                 _applyingUpdates = batch;
                 await StartConfiguredModulesCoreAsync(token);
+                await ActivateUpdatedModulesAsync(batch, updates.Values.Where(item => item.Enabled == false).Select(item => item.Id), runUpdateLifecycle: true, token);
                 foreach (var id in batch.RequiredActive)
                 {
                     if (_runtime.GetManifest(id)?.State != Enums.AmiModuleState.Active)

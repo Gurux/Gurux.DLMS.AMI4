@@ -86,7 +86,11 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
     /// <param name="Entry">Module generation whose execution lease is held.</param>
     /// <param name="RequestToken">Original request cancellation token supplied by the caller.</param>
     /// <param name="Parent">Enclosing module invocation, if the call is nested.</param>
-    private sealed record Invocation(IServiceProvider Host, CancellationToken Token, Entry Entry, CancellationToken RequestToken, Invocation? Parent);
+    private sealed record Invocation(IServiceProvider Host, CancellationToken Token, Entry Entry, CancellationToken RequestToken, Invocation? Parent)
+    {
+        /// <summary>Signals that this invocation has returned and released its generation lease.</summary>
+        public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
     /// <summary>Indicates that a module generation could not provide a valid execution lease.</summary>
     /// <param name="message">Explanation of the unavailable module lease.</param>
     private sealed class LeaseUnavailableException(string message) : AmiModuleUnavailableException(message);
@@ -918,13 +922,15 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
         string? generation = null, bool sanitizeFault = false)
     {
         var entry = Acquire(id, generation);
+        Invocation? invocation = null;
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, entry.Lifetime.Token);
             await using var hostScope = host.CreateAsyncScope();
             await using var scope = entry.Provider!.CreateAsyncScope();
             var previous = _current.Value;
-            _current.Value = new(hostScope.ServiceProvider, linked.Token, entry, cancellationToken, previous);
+            invocation = new(hostScope.ServiceProvider, linked.Token, entry, cancellationToken, previous);
+            _current.Value = invocation;
             try
             {
                 linked.Token.ThrowIfCancellationRequested();
@@ -957,6 +963,7 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
         finally
         {
             Release(entry);
+            invocation?.Completed.TrySetResult();
         }
     }
 

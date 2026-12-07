@@ -169,9 +169,9 @@ internal sealed class GXModulePendingUpdates(IHostEnvironment environment)
         => ExclusiveAsync(async ct =>
         {
             var current = await ReadAsync(ct);
-            if (current?.State is "PendingRestart" or "Applying")
+            if (current?.State is "PendingRestart" or "PendingApply" or "Applying")
             {
-                throw new InvalidOperationException("A module update is already pending. Restart AMI or cancel that update first.");
+                throw new InvalidOperationException(Gurux.DLMS.AMI.Module.GXModuleService.LiveUpdateMessage("ModuleUpdateAlreadyPending"));
             }
             if (packages.Count == 0 || packages.Select(item => item.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != packages.Count)
             {
@@ -246,7 +246,7 @@ internal sealed class GXModulePendingUpdates(IHostEnvironment environment)
         {
             throw new InvalidOperationException("A module update is being applied.");
         }
-        if (batch?.State == "PendingRestart")
+        if (batch?.State is "PendingRestart" or "PendingApply")
         {
             batch.State = "Cancelled";
             await SaveAsync(batch, ct);
