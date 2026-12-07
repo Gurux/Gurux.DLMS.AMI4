@@ -31,7 +31,7 @@ internal sealed class GXAgentConnectionInUseException() : InvalidOperationExcept
     "The agent connection is already in use. Use a separate access token for another agent.");
 
 /// <summary>Serializes registered agent presence changes with their persisted status updates.</summary>
-internal sealed class GXAgentConnectionRegistry
+internal sealed partial class GXAgentConnectionRegistry
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, Guid> _connections = [];
@@ -82,6 +82,7 @@ internal sealed class GXAgentConnectionRegistry
                 return;
             }
             _tokens.Remove(connectionId);
+            _leases.Remove(connectionId);
             if (!_connections.Values.Contains(agentId)) {
                 await update(agentId, false);
             }

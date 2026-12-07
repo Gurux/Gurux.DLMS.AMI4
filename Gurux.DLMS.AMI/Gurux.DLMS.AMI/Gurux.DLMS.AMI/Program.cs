@@ -152,6 +152,9 @@ namespace Gurux.DLMS.AMI
 
             builder.Services.AddAmiAppearance();
             builder.Services.AddScoped<ModuleLoader>();
+            builder.Services.AddSingleton<Gurux.DLMS.AMI.Services.IGXAmiUserExecutionScope, Gurux.DLMS.AMI.Server.Services.GXAmiUserExecutionScope>();
+            builder.Services.AddSingleton<Gurux.DLMS.AMI.Services.IGXAmiAgentCapabilities, Gurux.DLMS.AMI.Server.Services.GXAmiAgentCapabilities>();
+            builder.Services.AddHostedService<Gurux.DLMS.AMI.Server.Services.GXAgentRegistrationHeartbeat>();
             builder.Services.AddScoped<GXConfirmationService>();
             builder.Services.AddScoped<IGXAmiConfirmation>(sp => sp.GetRequiredService<GXConfirmationService>());
             builder.Services.AddSingleton<IGXAmiModuleEventPublisher, Server.Module.GXModuleEventPublisher>();

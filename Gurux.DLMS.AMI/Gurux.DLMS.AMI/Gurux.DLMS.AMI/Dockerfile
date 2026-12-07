@@ -42,7 +42,7 @@ EXPOSE 8080
 EXPOSE 8081
 USER $APP_UID
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["Gurux.DLMS.AMI/Gurux.DLMS.AMI/Gurux.DLMS.AMI/Gurux.DLMS.AMI.csproj", "Gurux.DLMS.AMI/Gurux.DLMS.AMI/Gurux.DLMS.AMI/"]
@@ -55,7 +55,7 @@ COPY README.md README.md
 
 FROM build AS publish
 RUN --mount=type=cache,id=ami-nuget,target=/root/.nuget/packages,sharing=locked \
-    dotnet publish "Gurux.DLMS.AMI/Gurux.DLMS.AMI/Gurux.DLMS.AMI/Gurux.DLMS.AMI.csproj" -c $BUILD_CONFIGURATION --no-restore -o /app/publish -p:UseAppHost=false -p:AmiReleaseBuild=true
+    dotnet publish "Gurux.DLMS.AMI/Gurux.DLMS.AMI/Gurux.DLMS.AMI/Gurux.DLMS.AMI.csproj" -c $BUILD_CONFIGURATION -f net10.0 --no-restore -o /app/publish -p:UseAppHost=false -p:AmiReleaseBuild=true
 
 FROM base AS final
 COPY --from=publish --chown=app:app /app/publish/ ./

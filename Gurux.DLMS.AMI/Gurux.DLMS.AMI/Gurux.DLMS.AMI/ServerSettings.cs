@@ -511,6 +511,10 @@ namespace Gurux.DLMS.AMI.Server
             if (connection != null)
             {
                 GXSchemaManager manager = new(connection);
+                if (!manager.TableExist<Gurux.DLMS.AMI.Server.Services.GXAgentCapabilityLease>())
+                {
+                    manager.CreateTable<Gurux.DLMS.AMI.Server.Services.GXAgentCapabilityLease>(false, false);
+                }
                 if (!manager.TableExist<GXDevice>())
                 {
                     logger.LogInformation("Creating tables.");

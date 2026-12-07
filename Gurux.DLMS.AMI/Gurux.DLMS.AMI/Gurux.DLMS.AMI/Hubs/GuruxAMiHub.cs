@@ -69,6 +69,10 @@ namespace Gurux.DLMS.AMI.Hubs
             try
             {
                 await AgentConnections.DisconnectAsync(Context.ConnectionId, UpdateAgentPresenceAsync);
+                await using (var leaseConnection = await _dbFactory.GetConnectionAsync())
+                {
+                    await leaseConnection.DeleteAsync(GXDeleteArgs.Delete<Gurux.DLMS.AMI.Server.Services.GXAgentCapabilityLease>(l => l.Id == Context.ConnectionId));
+                }
                 if (exception != null)
                 {
                     await using var connection = await _dbFactory.GetConnectionAsync();
@@ -120,7 +124,29 @@ namespace Gurux.DLMS.AMI.Hubs
             {
                 throw new HubException(error.Message);
             }
+            // Publish an empty registration before returning so legacy workers also veto mixed-capability routing.
+            await RegisterCapabilities(agentId, new Dictionary<string, int>());
             await Groups.AddToGroupAsync(Context.ConnectionId, AgentGroup(agentId), Context.ConnectionAborted);
+        }
+
+        /// <summary>Renews generic execution contracts for the Agent registered on this live connection.</summary>
+        /// <param name="agentId">Registered Agent identifier.</param>
+        /// <param name="contracts">Exact protocol versions supported by the running worker.</param>
+        /// <returns>Completes after the bounded connection lease is renewed.</returns>
+        public async Task RegisterCapabilities(Guid agentId, Dictionary<string, int> contracts)
+        {
+            await AgentConnections.RenewCapabilitiesAsync(Context.ConnectionId, agentId, contracts);
+            await using var connection = await _dbFactory.GetConnectionAsync(Context.ConnectionAborted);
+            await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, Context.ConnectionAborted);
+            await connection.DeleteAsync(transaction, GXDeleteArgs.Delete<Gurux.DLMS.AMI.Server.Services.GXAgentCapabilityLease>(
+                l => l.Id == Context.ConnectionId || l.RegistrationExpiration <= DateTimeOffset.UtcNow), Context.ConnectionAborted);
+            await connection.InsertAsync(transaction, GXInsertArgs.Insert(new Gurux.DLMS.AMI.Server.Services.GXAgentCapabilityLease
+            {
+                Id = Context.ConnectionId, AgentId = agentId, RegistrationExpiration = DateTimeOffset.UtcNow.AddMinutes(2),
+                Expiration = DateTimeOffset.UtcNow.AddMinutes(2),
+                Contracts = System.Text.Json.JsonSerializer.Serialize(contracts)
+            }), Context.ConnectionAborted);
+            await transaction.CommitAsync(Context.ConnectionAborted);
         }
 
         private Task UpdateAgentPresenceAsync(Guid agentId, bool connected)

@@ -1108,6 +1108,17 @@ namespace Gurux.DLMS.AMI.Server.Repository
                     var users = await connection.SelectAsync<string>(transaction, arg);
                     _notificationCache.Add(users, new GXTarget(GXTaskPolicies.Add));
                 }
+                foreach (var item in tasks3)
+                {
+                    if (item.Data is string data && data.Contains("\"ConfidentialAction\"", StringComparison.Ordinal))
+                    {
+                        if (item.TargetAgent == null || !await _serviceProvider.GetRequiredService<Gurux.DLMS.AMI.Services.IGXAmiAgentCapabilities>().SupportsAsync(item.TargetAgent.Value,
+                            "ConfidentialAction", 1, cancellationToken))
+                        {
+                            throw new InvalidOperationException("ConfidentialAction capability lease is unavailable.");
+                        }
+                    }
+                }
                 var insert = GXInsertArgs.InsertRange(tasks3);
                 insert.Exclude<GXTask>(e => new { e.Ready, e.Result, e.Error, e.Updated, e.Start, e.OperatingAgent });
                 insert.Exclude<GXAttribute>(e => new { e.Object, e.Template });
