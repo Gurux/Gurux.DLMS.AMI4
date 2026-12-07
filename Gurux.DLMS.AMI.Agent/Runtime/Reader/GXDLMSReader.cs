@@ -45,7 +45,7 @@ using Task = System.Threading.Tasks.Task;
 namespace Gurux.DLMS.AMI.Agent.Worker
 {
     /// <summary>Executes device protocol exchanges using the shared device-access reader.</summary>
-    internal class GXDLMSReader
+    internal partial class GXDLMSReader
     {
         /// <summary>
         /// Sends AMI action and packet-trace records to the server.

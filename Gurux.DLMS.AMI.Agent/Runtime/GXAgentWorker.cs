@@ -485,6 +485,7 @@ namespace Gurux.DLMS.AMI.Agent.Worker
         /// <param name="reportedPorts">Inbound transport ports reported by the current listener configuration.</param>
         private async System.Threading.Tasks.Task UpdateAgentSerialPorts(string? reportedPorts)
         {
+            await RenewConfidentialCapabilityAsync();
             _capabilities = new GXAgentCapabilities(GXSerial.GetPortNames());
             string ports = string.Join(";", _capabilities.SerialPorts);
             if (!_capabilities.SerialPorts.SequenceEqual(new GXAgentCapabilities((reportedPorts ?? "").Split(';')).SerialPorts))
@@ -519,7 +520,8 @@ namespace Gurux.DLMS.AMI.Agent.Worker
             }
             catch (Exception error)
             {
-                error = IsPasswordChange(task, out _) ? PasswordChangeError() : error;
+                error = IsPasswordChange(task, out _) ? PasswordChangeError() :
+                    IsConfidentialAction(task, out _, out _) ? new InvalidOperationException("Confidential action failed; verify its outcome.") : error;
                 GXTaskFailure.Record(task, dev, error.Message);
                 await ReportDeviceException(dev, error, "Failed to " + task.TaskType + ". " + GXTaskFailure.Describe(task, dev) + ".");
             }
@@ -535,6 +537,11 @@ namespace Gurux.DLMS.AMI.Agent.Worker
         /// <remarks>Whole-device and whole-object reads omit static or unreadable attributes and standalone Profile Generic capture-object reads. Explicit attribute tasks and required buffer metadata remain supported.</remarks>
         private async System.Threading.Tasks.Task ExecuteTasksCore(GXDevice dev, GXDLMSReader reader, GXDLMSSecureClient cl, GXTask task, CancellationToken token)
         {
+            if (IsConfidentialAction(task, out _, out _))
+            {
+                await ExecuteConfidentialActionAsync(dev, reader, cl, task, token);
+                return;
+            }
             if (IsPasswordChange(task, out _))
             {
                 await ExecutePasswordChangeAsync(dev, reader, cl, task, token);
@@ -1290,7 +1297,12 @@ namespace Gurux.DLMS.AMI.Agent.Worker
             _hubConnection.Closed += HubConnectionClosed;
             SetConnectionState(AgentConnectionState.Connecting);
             await _hubConnection.StartAsync(_cancellationToken);
+            if (_capabilityRenewalTask == null || _capabilityRenewalTask.IsCompleted)
+            {
+                _capabilityRenewalTask = RenewCapabilitiesLoopAsync();
+            }
             await _hubConnection.InvokeAsync("RegisterAgent", RuntimeOptions.Id, _cancellationToken);
+            await RenewConfidentialCapabilityAsync();
             SetConnectionState(AgentConnectionState.Connected);
             _logger?.LogInformation("Waiting tasks from the Gurux.DLMS.AMI.");
             //Check new versions to install.
@@ -1421,6 +1433,7 @@ namespace Gurux.DLMS.AMI.Agent.Worker
         private async System.Threading.Tasks.Task HubConnectionReconnected(string? arg)
         {
             await _hubConnection!.InvokeAsync("RegisterAgent", RuntimeOptions.Id, _cancellationToken);
+            await RenewConfidentialCapabilityAsync();
             SetConnectionState(AgentConnectionState.Connected);
             if (await CheckForApplicationUpdateAsync())
                 {
