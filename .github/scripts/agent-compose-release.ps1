@@ -42,14 +42,14 @@ function New-AgentComposeMetadata {
         $rollback = $RollbackCompatibleFrom
     }
     return [ordered]@{schemaVersion=1;version=$Version;compose=[ordered]@{
-        channel='stable';platforms=@('linux/amd64');images=@{agent="guruxorg/dlms-ami-agent@$Digest"};containsWasm=$false
+        channel='stable';platforms=@('linux/amd64');images=@{agent="gurux/dlms-ami-agent@$Digest"};containsWasm=$false
         rollbackCompatibleFrom=$rollback;maintenanceRequired=($null -eq $rollback)
     }}
 }
 
 function Get-AgentPublishedDigest {
     param([string]$Version, [string]$Commit)
-    $reference="guruxorg/dlms-ami-agent:$Version"
+    $reference="gurux/dlms-ami-agent:$Version"
     & docker pull --platform linux/amd64 $reference | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Published version must be downloadable before catalog publication.' }
     $raw = & docker image inspect $reference --format '{{json .}}'
@@ -58,7 +58,7 @@ function Get-AgentPublishedDigest {
     if ($image.Os -cne 'linux' -or $image.Architecture -cne 'amd64' -or
         $image.Config.Labels.'org.opencontainers.image.version' -cne $Version -or
         $image.Config.Labels.'org.opencontainers.image.revision' -cne $Commit) { throw 'Published image platform or release identity mismatch.' }
-    $digests=@($image.RepoDigests | Where-Object { $_ -cmatch '^guruxorg/dlms-ami-agent@sha256:[0-9a-f]{64}$' })
+    $digests=@($image.RepoDigests | Where-Object { $_ -cmatch '^gurux/dlms-ami-agent@sha256:[0-9a-f]{64}$' })
     if ($digests.Count -ne 1) { throw 'Expected exactly one agent registry digest.' }
     & docker manifest inspect $digests[0] | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Immutable agent manifest is not downloadable.' }

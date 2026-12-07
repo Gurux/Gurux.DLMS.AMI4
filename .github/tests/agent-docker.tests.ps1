@@ -54,33 +54,33 @@ function docker {
     throw "Unexpected Docker command: $args"
 }
 try {
-    Check (Get-AgentDockerImage -Reference "guruxorg/dlms-ami-agent:$version") $null
+    Check (Get-AgentDockerImage -Reference "gurux/dlms-ami-agent:$version") $null
     $script:registryFailure = $true
-    Reject { Get-AgentDockerImage -Reference "guruxorg/dlms-ami-agent:$version" }
+    Reject { Get-AgentDockerImage -Reference "gurux/dlms-ami-agent:$version" }
     $script:registryFailure = $false
-    $script:images["guruxorg/dlms-ami-agent:$version"] = $null
-    $unlabelled = Get-AgentDockerImage -Reference "guruxorg/dlms-ami-agent:$version"
+    $script:images["gurux/dlms-ami-agent:$version"] = $null
+    $unlabelled = Get-AgentDockerImage -Reference "gurux/dlms-ami-agent:$version"
     if ($null -eq $unlabelled) { throw 'An existing unlabelled image must not be mistaken for a missing tag.' }
     Reject { Assert-AgentDockerVersion -Labels $unlabelled -Version $version -Commit $commit }
-    $script:images["guruxorg/dlms-ami-agent:$version"] = @{
+    $script:images["gurux/dlms-ami-agent:$version"] = @{
         'org.opencontainers.image.version' = $version; 'org.opencontainers.image.revision' = $commit
     }
-    $labels = Get-AgentDockerImage -Reference "guruxorg/dlms-ami-agent:$version"
+    $labels = Get-AgentDockerImage -Reference "gurux/dlms-ami-agent:$version"
     Assert-AgentDockerVersion -Labels $labels -Version $version -Commit $commit
     Reject { Assert-AgentDockerVersion -Labels $labels -Version $version -Commit ('0' * 40) }
     Publish-AgentDockerLatest -Version $version -Commit $commit
-    Check $script:images['guruxorg/dlms-ami-agent:latest']['org.opencontainers.image.version'] $version
-    $script:images['guruxorg/dlms-ami-agent:latest'] = @{ 'org.opencontainers.image.version' = '4.1.2611.302' }
+    Check $script:images['gurux/dlms-ami-agent:latest']['org.opencontainers.image.version'] $version
+    $script:images['gurux/dlms-ami-agent:latest'] = @{ 'org.opencontainers.image.version' = '4.1.2611.302' }
     $script:calls.Clear()
     Publish-AgentDockerLatest -Version $version -Commit $commit
     if (@($script:calls | Where-Object { $_ -like 'push *' -or $_ -like 'tag *' }).Count) { throw 'An old rerun must not roll latest back.' }
-    $script:images["guruxorg/dlms-ami:$version"] = @{
+    $script:images["gurux/dlms-ami:$version"] = @{
         'org.opencontainers.image.version' = $version; 'org.opencontainers.image.revision' = $commit
     }
     $script:calls.Clear()
-    Publish-AgentDockerLatest -Image guruxorg/dlms-ami -Version $version -Commit $commit
+    Publish-AgentDockerLatest -Image gurux/dlms-ami -Version $version -Commit $commit
     if (@($script:calls | Where-Object { $_ -match 'dlms-ami-agent' }).Count) { throw 'AMI publication must not touch the agent repository.' }
-    Check $script:images['guruxorg/dlms-ami:latest']['org.opencontainers.image.version'] $version
+    Check $script:images['gurux/dlms-ami:latest']['org.opencontainers.image.version'] $version
     Write-Host 'Docker registry failure, version ownership, initial latest and old-rerun checks passed.'
 } finally { Remove-Item Function:\docker }
 
@@ -110,14 +110,14 @@ if (Test-Path variable:LASTEXITCODE) {
 $pwshPath = (Get-Process -Id $PID).Path
 $scriptPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../scripts/agent-docker.ps1'))
 try {
-    foreach ($image in @('guruxorg/dlms-ami-agent', 'guruxorg/dlms-ami')) {
+    foreach ($image in @('gurux/dlms-ami-agent', 'gurux/dlms-ami')) {
         $outputPath = Join-Path $processTestRoot (($image.Split('/')[-1]) + '.output')
         $childOutput = @(& $pwshPath -NoProfile -File $wrapperPath -ScriptPath $scriptPath -OutputPath $outputPath -Image $image 2>&1)
         Check $LASTEXITCODE 0
         Check ([IO.File]::ReadAllText($outputPath).Trim()) 'exists=false'
     }
     $outputPath = Join-Path $processTestRoot 'unauthorized.output'
-    $childOutput = @(& $pwshPath -NoProfile -File $wrapperPath -ScriptPath $scriptPath -OutputPath $outputPath -Image 'guruxorg/dlms-ami-agent' -RegistryFailure 2>&1)
+    $childOutput = @(& $pwshPath -NoProfile -File $wrapperPath -ScriptPath $scriptPath -OutputPath $outputPath -Image 'gurux/dlms-ami-agent' -RegistryFailure 2>&1)
     if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $outputPath)) {
         throw 'Registry authentication failures must fail without reporting a missing image.'
     }

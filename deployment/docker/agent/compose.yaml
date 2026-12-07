@@ -1,15 +1,15 @@
 name: ${COMPOSE_PROJECT_NAME:-gurux-ami-agent}
 services:
   updater:
-    image: ${UPDATER_IMAGE:-guruxorg/dlms-ami-updater:latest}
+    image: ${UPDATER_IMAGE:-gurux/dlms-ami-updater:latest}
     restart: unless-stopped
     environment:
       GURUX_APPLICATION: agent
       GURUX_PLATFORM: ${GURUX_PLATFORM:-linux/amd64}
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-gurux-ami-agent}
-      UPDATER_IMAGE: ${UPDATER_IMAGE:-guruxorg/dlms-ami-updater:latest}
+      UPDATER_IMAGE: ${UPDATER_IMAGE:-gurux/dlms-ami-updater:latest}
       AMI_URL: ${AMI_URL:?Set AMI_URL to the server address}
-      AGENT_IMAGE: ${AGENT_IMAGE:-guruxorg/dlms-ami-agent:latest}
+      AGENT_IMAGE: ${AGENT_IMAGE:-gurux/dlms-ami-agent:latest}
       AGENT_TOKEN: ${AGENT_TOKEN:?Set AGENT_TOKEN to the agent PAT}
       AGENT_NAME: ${AGENT_NAME:-Docker agent}
       AGENT_ID: ${AGENT_ID:-}
@@ -20,7 +20,7 @@ services:
       - updater-queue:/state/queue
       - agent-data:/agent-data
   agent:
-    image: ${AGENT_IMAGE:-guruxorg/dlms-ami-agent:latest}
+    image: ${AGENT_IMAGE:-gurux/dlms-ami-agent:latest}
     restart: unless-stopped
     depends_on:
       updater:

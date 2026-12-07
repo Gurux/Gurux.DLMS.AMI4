@@ -158,12 +158,12 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           if [ -z "$DOCKERHUB_TOKEN" ]; then
-            echo 'Configure DOCKERHUB_TOKEN with push access to guruxorg/dlms-ami-agent.' >&2
+            echo 'Configure DOCKERHUB_TOKEN with push access to gurux/dlms-ami-agent.' >&2
             exit 1
           fi
       - uses: docker/login-action@v4
         with:
-          username: ${{ vars.DOCKERHUB_USERNAME || 'guruxorg' }}
+          username: ${{ vars.DOCKERHUB_USERNAME || 'gurux' }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/setup-buildx-action@v4
       - name: Reuse an already published version image
@@ -201,7 +201,7 @@ jobs:
           file: Gurux.DLMS.AMI.Agent/Dockerfile.release
           platforms: linux/amd64
           load: true
-          tags: guruxorg/dlms-ami-agent:${{ needs.publish.outputs.version }}
+          tags: gurux/dlms-ami-agent:${{ needs.publish.outputs.version }}
           labels: |
             org.opencontainers.image.version=${{ needs.publish.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -211,12 +211,12 @@ jobs:
         if: steps.image.outputs.exists != 'true'
         shell: bash
         run: |
-          docker run --rm --entrypoint sh "guruxorg/dlms-ami-agent:$AGENT_VERSION" -c \
+          docker run --rm --entrypoint sh "gurux/dlms-ami-agent:$AGENT_VERSION" -c \
             'test "$(id -u)" != 0 && test -w /app && test -r /app/Gurux.DLMS.AMI.Agent.dll && dotnet --list-runtimes | grep -q "Microsoft.NETCore.App 10\."'
       - name: Push the tested version image
         if: steps.image.outputs.exists != 'true'
         shell: bash
-        run: docker push "guruxorg/dlms-ami-agent:$AGENT_VERSION"
+        run: docker push "gurux/dlms-ami-agent:$AGENT_VERSION"
       - name: Update latest without rolling back a newer version
         shell: pwsh
         run: .github/scripts/agent-docker.ps1 -Action Latest -Version $env:AGENT_VERSION -Commit $env:GITHUB_SHA

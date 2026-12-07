@@ -148,13 +148,13 @@ jobs:
       - uses: actions/checkout@v5
       - uses: docker/login-action@v4
         with:
-          username: ${{ vars.DOCKERHUB_USERNAME || 'guruxorg' }}
+          username: ${{ vars.DOCKERHUB_USERNAME || 'gurux' }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/setup-buildx-action@v4
       - name: Check existing AMI image
         id: image
         shell: pwsh
-        run: .github/scripts/agent-docker.ps1 -Action Inspect -Image guruxorg/dlms-ami -Version $env:AMI_VERSION -Commit $env:GITHUB_SHA
+        run: .github/scripts/agent-docker.ps1 -Action Inspect -Image gurux/dlms-ami -Version $env:AMI_VERSION -Commit $env:GITHUB_SHA
       - name: Download and verify AMI ZIP
         if: steps.image.outputs.exists != 'true'
         shell: bash
@@ -176,7 +176,7 @@ jobs:
           file: Gurux.DLMS.AMI/Gurux.DLMS.AMI/Gurux.DLMS.AMI/Dockerfile.release
           platforms: linux/amd64
           load: true
-          tags: guruxorg/dlms-ami:${{ needs.publish.outputs.version }}
+          tags: gurux/dlms-ami:${{ needs.publish.outputs.version }}
           labels: |
             org.opencontainers.image.version=${{ needs.publish.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -185,11 +185,11 @@ jobs:
       - name: Test AMI server HTTP startup
         if: steps.image.outputs.exists != 'true'
         shell: pwsh
-        run: .github/scripts/test-ami-container.ps1 -Image "guruxorg/dlms-ami:$env:AMI_VERSION" -ExpectedVersion $env:AMI_VERSION
+        run: .github/scripts/test-ami-container.ps1 -Image "gurux/dlms-ami:$env:AMI_VERSION" -ExpectedVersion $env:AMI_VERSION
       - name: Push tested AMI version image
         if: steps.image.outputs.exists != 'true'
         shell: bash
-        run: docker push "guruxorg/dlms-ami:$AMI_VERSION"
+        run: docker push "gurux/dlms-ami:$AMI_VERSION"
       - name: Publish immutable Compose metadata after registry verification
         shell: pwsh
         env:
@@ -198,7 +198,7 @@ jobs:
         run: .github/scripts/ami-compose-release.ps1 -Version $env:AMI_VERSION -Commit $env:GITHUB_SHA -RollbackCompatibleFrom $env:ROLLBACK_COMPATIBLE_FROM
       - name: Promote latest without rollback
         shell: pwsh
-        run: .github/scripts/agent-docker.ps1 -Action Latest -Image guruxorg/dlms-ami -Version $env:AMI_VERSION -Commit $env:GITHUB_SHA
+        run: .github/scripts/agent-docker.ps1 -Action Latest -Image gurux/dlms-ami -Version $env:AMI_VERSION -Commit $env:GITHUB_SHA
 
   catalog:
     needs: [publish, docker]

@@ -411,7 +411,7 @@ internal sealed class GXAgentUpdateService : IGXAgentUpdateService
         {
             Compose = new Gurux.Updater.Model.GXComposeOptions
             {
-                Services = new() { ["agent"] = "agent" }, AllowedImageRepositories = ["guruxorg/dlms-ami-agent"],
+                Services = new() { ["agent"] = "agent" }, AllowedImageRepositories = ["gurux/dlms-ami-agent"],
                 Platform = platform, WasmRole = "agent"
             }
         }, new Gurux.Updater.Model.GXUpdateRelease { Version = version, Compose = compose }, current);

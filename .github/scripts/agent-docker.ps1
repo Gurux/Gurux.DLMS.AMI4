@@ -27,7 +27,7 @@
 
 param([ValidateSet('Inspect', 'Latest')][string]$Action,
       [string]$Version, [string]$Commit,
-      [ValidateSet('guruxorg/dlms-ami-agent', 'guruxorg/dlms-ami')][string]$Image = 'guruxorg/dlms-ami-agent')
+      [ValidateSet('gurux/dlms-ami-agent', 'gurux/dlms-ami')][string]$Image = 'gurux/dlms-ami-agent')
 
 $ErrorActionPreference = 'Stop'
 
@@ -59,7 +59,7 @@ function Assert-AgentDockerVersion {
 
 function Publish-AgentDockerLatest {
     param([string]$Version, [string]$Commit,
-          [string]$Image = 'guruxorg/dlms-ami-agent')
+          [string]$Image = 'gurux/dlms-ami-agent')
     $reference = "${Image}:$Version"
     $labels = Get-AgentDockerImage -Reference $reference
     if (-not $labels) { throw 'The versioned Docker image must be published before latest.' }
