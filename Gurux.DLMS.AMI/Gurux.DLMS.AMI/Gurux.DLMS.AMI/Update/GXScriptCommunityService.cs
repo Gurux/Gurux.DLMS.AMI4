@@ -302,6 +302,10 @@ public sealed class GXScriptCommunityService(IGXScriptCommunityStore store, ISer
                 {
                     row.FailureMessage = "An identical device template already exists in the community repository.";
                 }
+                if (error is GXCommunityProfileRejection)
+                {
+                    row.FailureMessage = error.Message;
+                }
                 if (row.RemoteId != Guid.Empty)
                 {
                     row.FailureMessage = error is CryptographicException
@@ -322,10 +326,16 @@ public sealed class GXScriptCommunityService(IGXScriptCommunityStore store, ISer
     /// <returns>A task containing the deserialized non-null community API response.</returns>
     private static async Task<T> SendAsync<T>(HttpClient client, HttpRequestMessage request, CancellationToken token)
     {
+        var callerToken = token;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
         token = timeout.Token;
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        if (response.StatusCode == System.Net.HttpStatusCode.BadRequest &&
+            request.RequestUri?.AbsoluteUri == DeviceProfilesBase + "submissions")
+        {
+            throw await GXCommunityProfileRejection.ReadAsync(response, token, callerToken);
+        }
         if (response.StatusCode == System.Net.HttpStatusCode.Conflict &&
             request.RequestUri?.AbsoluteUri.StartsWith(DeviceProfilesBase, StringComparison.Ordinal) == true)
         {

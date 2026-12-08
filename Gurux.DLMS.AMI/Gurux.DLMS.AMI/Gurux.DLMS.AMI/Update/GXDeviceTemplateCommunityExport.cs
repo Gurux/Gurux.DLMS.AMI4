@@ -1,3 +1,30 @@
+// --------------------------------------------------------------------------
+// Gurux Ltd
+//
+// Copyright (c) Gurux Ltd.
+//
+// This file is part of Gurux Device Framework.
+//
+// Commit: $Format:%H$
+// Date:   $Format:%cI$
+//
+// This software is available under either of the following licenses:
+//
+// 1. GNU General Public License, version 2 only (GPL-2.0-only).
+//    See the LICENSE file included with this distribution.
+//
+// 2. A commercial license granted by Gurux Ltd under a separate written
+//    agreement. Use under this option requires a valid commercial license
+//    and is governed by the terms of that agreement.
+//
+// If you have not obtained a commercial license from Gurux Ltd,
+// use of this software is governed by GPL-2.0-only.
+//
+// Commercial licensing: https://www.gurux.fi/
+//
+// SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+// --------------------------------------------------------------------------
+
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -24,6 +51,10 @@ public static class GXDeviceTemplateCommunityExport
         string Authentication, string Description, string Gxc, bool AcceptPublication);
 
     /// <summary>Creates an anonymous profile using allowlisted fields from persisted template data.</summary>
+    /// <param name="template">Saved template whose reusable settings and COSEM definitions are exported.</param>
+    /// <param name="request">Public metadata, selected communication profile and publication consent.</param>
+    /// <returns>A metadata-only GXC payload compatible with the AMI template importer.</returns>
+    /// <exception cref="ArgumentException">The template, metadata or selected protocol settings are invalid.</exception>
     public static Payload Create(GXDeviceTemplate template, GXPublishCommunityDeviceTemplate request)
     {
         if (!request.AcceptPublication || template.Removed != null)
@@ -68,13 +99,30 @@ public static class GXDeviceTemplateCommunityExport
             new XElement(ns + "WaitTime", template.WaitTime), new XElement(ns + "ResendCount", template.ResendCount));
         using var json = JsonDocument.Parse(template.Settings ?? "{}");
         foreach (var name in new[] { "ServerAddressSize", "MaxInfoTX", "MaxInfoRX", "WindowSizeTX", "WindowSizeRX", "PduSize",
-            "Conformance", "HDLCAddressing", "InactivityTimeout", "Priority", "ServiceClass", "UseLogicalNameReferencing", "UseProtectedRelease" })
+            "Conformance", "HDLCAddressing", "InactivityTimeout", "UseLogicalNameReferencing", "UseProtectedRelease" })
         {
             if (json.RootElement.TryGetProperty(name, out var value) &&
                 value.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
             {
                 device.Add(new XElement(ns + name, value.GetRawText()));
             }
+        }
+        // JSON stores these as numbers, but their XML properties require enum names.
+        if (json.RootElement.TryGetProperty("Priority", out _))
+        {
+            if (!Enum.IsDefined((Priority)settings.Priority))
+            {
+                throw new ArgumentException("Invalid priority.");
+            }
+            device.Add(new XElement(ns + "Priority", ((Priority)settings.Priority).ToString()));
+        }
+        if (json.RootElement.TryGetProperty("ServiceClass", out _))
+        {
+            if (!Enum.IsDefined((ServiceClass)settings.ServiceClass))
+            {
+                throw new ArgumentException("Invalid service class.");
+            }
+            device.Add(new XElement(ns + "ServiceClass", ((ServiceClass)settings.ServiceClass).ToString()));
         }
         var objects = new XElement(ns + "Objects2");
         foreach (var item in (template.Objects ?? []).Where(item => item.Removed == null))
@@ -101,9 +149,14 @@ public static class GXDeviceTemplateCommunityExport
                     throw new ArgumentException("An attribute has an invalid data type.");
                 }
                 var accessName = Enum.IsDefined((AccessMode)attribute.AccessLevel) ? "Access" : "Access3";
+                // AccessMode3 XML names are individual numeric flags, separated by spaces.
+                var accessValue = accessName == "Access"
+                    ? attribute.AccessLevel.ToString(CultureInfo.InvariantCulture)
+                    : string.Join(" ", Enumerable.Range(0, 32).Select(bit => 1U << bit)
+                        .Where(bit => (attribute.AccessLevel & bit) != 0));
                 attributes.Add(new XElement(ns + "Item", new XElement(ns + "Index", attribute.Index),
                     new XElement(ns + "Type", dataType.ToString()), new XElement(ns + "UIType", uiType.ToString()),
-                    new XElement(ns + accessName, attribute.AccessLevel)));
+                    new XElement(ns + accessName, accessValue)));
             }
             obj.Add(attributes);
             var scaling = item.Attributes?.FirstOrDefault(attribute => attribute.Removed == null && attribute.Index == 2);

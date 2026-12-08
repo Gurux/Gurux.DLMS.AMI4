@@ -701,23 +701,27 @@ namespace Gurux.DLMS.AMI.Client.Helpers
         /// <summary>
         /// Returns iconpack icons.
         /// </summary>
+        /// <param name="iconPack">Bootstrap, FontAwesome, or another value selecting Material icons.</param>
+        /// <returns>Icon CSS classes and their display names from the embedded list.</returns>
+        /// <exception cref="System.Resources.MissingManifestResourceException">The selected icon list is not embedded.</exception>
         public static List<(string, string)> GetIconPackIcons(string iconPack)
         {
-            string[] list;
+            var resourceName = iconPack == "Bootstrap" ? "BootstrapIcons"
+                : iconPack == "FontAwesome" ? "FontawesomeIcons" : "MaterialIcons";
+            var icons = Properties.Resources.ResourceManager.GetString(resourceName, Properties.Resources.Culture)
+                ?? throw new System.Resources.MissingManifestResourceException("Missing icon list resource: " + resourceName);
+            var list = icons.Split(Environment.NewLine);
             if (iconPack == "Bootstrap")
             {
-                list = Properties.Resources.BootstrapIcons.Split(Environment.NewLine);
                 return [.. list.Select(n => (Name: "bi-" + n, Value: n))];
             }
             else if (iconPack == "FontAwesome")
             {
-                list = Properties.Resources.FontawesomeIcons.Split(Environment.NewLine);
                 return [.. list.Select(n => (Name: "fa-solid fa-" + n, Value: n))];
             }
             else
             {
                 //Material icons
-                list = Properties.Resources.MaterialIcons.Split(Environment.NewLine);
                 return [.. list.Select(n => (Name: n, Value: n))];
             }
         }

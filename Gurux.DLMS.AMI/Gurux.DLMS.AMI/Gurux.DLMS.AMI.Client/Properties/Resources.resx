@@ -3169,7 +3169,7 @@
     <value>Community publication rejected</value>
   </data>
   <data name="CommunityFailedTitle" xml:space="preserve">
-    <value>Community submission could not be tracked</value>
+    <value>Community submission failed</value>
   </data>
   <data name="CommunityPendingTitle" xml:space="preserve">
     <value>Awaiting community review</value>
@@ -3271,7 +3271,7 @@
     <value>{0}: Community publication rejected</value>
   </data>
   <data name="CommunitySubmissionFailedForName" xml:space="preserve">
-    <value>{0}: Community submission could not be tracked</value>
+    <value>{0}: Community submission failed</value>
   </data>
   <data name="CommunityReviewPendingForName" xml:space="preserve">
     <value>{0}: Awaiting community review</value>

@@ -1618,4 +1618,10 @@
   <data name="ModuleAnonymousAccessUseModuleSettings" xml:space="preserve">
     <value>Manage module anonymous access through the module's anonymous access settings.</value>
   </data>
+  <data name="CommunityProfileRejected" xml:space="preserve">
+    <value>The community server rejected the device profile (HTTP 400). The profile was not accepted. Check its manufacturer, model, firmware and GXC definitions.</value>
+  </data>
+  <data name="CommunityProfileRejectedWithReason" xml:space="preserve">
+    <value>The community server rejected the device profile (HTTP 400): {0}</value>
+  </data>
 </root>
