@@ -287,11 +287,17 @@ public sealed class GXScriptCommunityService(IGXScriptCommunityStore store, ISer
         catch (Exception error)
         {
             // Remote bodies and bearer receipts may contain secrets; never log them.
-            logger.LogWarning("Community submission {Id} refresh failed ({ErrorType}).", row.Id, error.GetType().Name);
+            logger.LogWarning("Community submission {Id} refresh failed ({ErrorType}, HTTP {StatusCode}).",
+                row.Id, error.GetType().Name, (int?)(error as HttpRequestException)?.StatusCode);
             if (row.RemoteId == Guid.Empty || error is CryptographicException ||
                 error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound })
             {
                 row.Status = "Failed";
+                if (error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden } rejected)
+                {
+                    row.FailureMessage = string.Format(System.Globalization.CultureInfo.CurrentCulture,
+                        Properties.Resources.CommunitySubmissionRejectedByAccessRules, (int)rejected.StatusCode.Value);
+                }
                 if (error is CommunityProfileAlreadyExistsException)
                 {
                     row.FailureMessage = "An identical device template already exists in the community repository.";

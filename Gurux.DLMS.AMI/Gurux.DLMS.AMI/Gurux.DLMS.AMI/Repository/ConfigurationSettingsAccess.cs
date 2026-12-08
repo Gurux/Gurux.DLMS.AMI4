@@ -32,8 +32,17 @@ namespace Gurux.DLMS.AMI.Server.Repository;
 /// <summary>Protects privileged module settings across generic configuration API paths.</summary>
 internal static class ConfigurationSettingsAccess
 {
+    /// <summary>Protects privileged settings and requires module route approvals to use their dedicated validation path.</summary>
+    /// <param name="user">Principal attempting to change the persisted settings.</param>
+    /// <param name="persistedNames">Stored names resolved from the requested identifiers.</param>
+    /// <exception cref="UnauthorizedAccessException">A host-owned approval record is selected, or a nonadministrator selects a privileged setting.</exception>
     internal static void EnsureCanEdit(ClaimsPrincipal user, IEnumerable<string?> persistedNames)
     {
+        if (persistedNames.Any(name => string.Equals(name,
+            Module.GXModuleAnonymousAccessStore.ConfigurationName, StringComparison.Ordinal)))
+        {
+            throw new UnauthorizedAccessException(Properties.Resources.ModuleAnonymousAccessUseModuleSettings);
+        }
         if (!user.IsInRole("admin") && persistedNames.Any(name => string.Equals(name, "geolocation.ip", StringComparison.OrdinalIgnoreCase)))
         {
             throw new UnauthorizedAccessException("Only administrators can edit IP geolocation settings.");

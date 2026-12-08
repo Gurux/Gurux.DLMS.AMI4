@@ -611,6 +611,15 @@ namespace Gurux.DLMS.AMI.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The community server rejected the submission (HTTP {0}). Its administrator must allow anonymous access to the module&apos;s submission and status endpoints before you try again..
+        /// </summary>
+        public static string CommunitySubmissionRejectedByAccessRules {
+            get {
+                return ResourceManager.GetString("CommunitySubmissionRejectedByAccessRules", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Components.
         /// </summary>
         public static string Components {
@@ -2232,6 +2241,42 @@ namespace Gurux.DLMS.AMI.Properties {
         public static string Module {
             get {
                 return ResourceManager.GetString("Module", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Manage module anonymous access through the module&apos;s anonymous access settings..
+        /// </summary>
+        public static string ModuleAnonymousAccessUseModuleSettings {
+            get {
+                return ResourceManager.GetString("ModuleAnonymousAccessUseModuleSettings", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Only anonymous endpoints declared by this module can be approved..
+        /// </summary>
+        public static string ModuleAnonymousEndpointNotDeclared {
+            get {
+                return ResourceManager.GetString("ModuleAnonymousEndpointNotDeclared", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The module changed while its anonymous endpoints were being reviewed. Reload its anonymous access settings and try again..
+        /// </summary>
+        public static string ModuleAnonymousEndpointsChanged {
+            get {
+                return ResourceManager.GetString("ModuleAnonymousEndpointsChanged", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Start the module before managing its anonymous endpoints..
+        /// </summary>
+        public static string ModuleAnonymousModuleNotActive {
+            get {
+                return ResourceManager.GetString("ModuleAnonymousModuleNotActive", resourceCulture);
             }
         }
         

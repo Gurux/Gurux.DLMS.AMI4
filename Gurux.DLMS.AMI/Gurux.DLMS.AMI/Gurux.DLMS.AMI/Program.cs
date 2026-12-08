@@ -129,6 +129,8 @@ namespace Gurux.DLMS.AMI
             builder.Services.AddSingleton<IGXModuleService, GXModuleService>();
             builder.Services.AddSingleton<Server.Module.GXDevelopmentModuleResolver>();
             builder.Services.AddSingleton<Server.Module.GXModuleRuntime>();
+            builder.Services.AddSingleton(sp => new Server.Module.GXModuleAnonymousAccessStore(
+                token => sp.GetRequiredService<IDbConnectionFactory>().GetConnectionAsync(token)));
             builder.Services.AddSingleton<Server.Module.IGXModuleAuthenticationRuntime>(sp => sp.GetRequiredService<Server.Module.GXModuleRuntime>());
             builder.Services.AddScoped<Server.Module.IGXModulePrincipalValidator, Server.Module.GXModulePrincipalValidator>();
             builder.Services.AddSingleton<IGXAmiModuleServices>(sp => sp.GetRequiredService<Server.Module.GXModuleRuntime>());

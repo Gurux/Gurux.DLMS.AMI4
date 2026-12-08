@@ -144,6 +144,12 @@
             }
             <GXContextMenuItem Text="@Properties.Resources.Edit" Id="edit" OnClick="@OnEdit" Policy="@GXModulePolicies.Edit">
             </GXContextMenuItem>
+            @if (IsInstalled(table?.Active))
+            {
+                <AuthorizeView Roles="@GXRoles.Admin" Policy="@GXModulePolicies.Edit" Context="anonymousAccessAuthorization">
+                    <GXContextMenuItem Text="@Properties.Resources.ModuleAnonymousAccess" Id="anonymous-access" OnClick="OnAnonymousAccessAsync" />
+                </AuthorizeView>
+            }
             <GXContextMenuItem Text="@Properties.Resources.Remove" Id="remove" OnClick="@OnRemove"
                              Policy="@GXModulePolicies.Delete"></GXContextMenuItem>
         </MenuContent>
@@ -184,6 +190,7 @@
     </div>
 }
 <ModuleRemovalDialog @ref="DeleteConfirmation" Removed="OnModulesRemoved" />
+<ModuleAnonymousAccessDialog @ref="_anonymousAccessDialog" />
 <br />
 @code {
     private sealed record EnabledChoice(bool? Value);
@@ -453,6 +460,10 @@
             {
                 _notificationService?.Add(new GXNotificationItem(NotificationLevel.Information, Properties.Resources.ModuleUpdatePrepared, "", "Modules.Install"));
             }
+            if (_anonymousAccessDialog != null)
+            {
+                await _anonymousAccessDialog.PromptAfterInstallAsync(module.Id, result.Restart);
+            }
             await Updated();
             if (_pendingUpdatesPanel != null)
             {
@@ -469,6 +480,25 @@
     /// User is verified before module is removed.
     /// </summary>
     protected Gurux.DLMS.AMI.Client.Helpers.ModuleRemovalDialog? DeleteConfirmation;
+    /// <summary>Reviews administrator approval for the selected module's declared anonymous routes.</summary>
+    private ModuleAnonymousAccessDialog? _anonymousAccessDialog;
+
+    /// <summary>Opens the anonymous access settings for the currently selected installed module.</summary>
+    /// <returns>A task completing after the declarations have been loaded into the review dialog.</returns>
+    private async Task OnAnonymousAccessAsync()
+    {
+        try
+        {
+            if (table?.Active != null && _anonymousAccessDialog != null)
+            {
+                await _anonymousAccessDialog.ShowAsync(table.Active.Id);
+            }
+        }
+        catch (Exception error)
+        {
+            _notificationService?.ReportError(error, "Modules.AnonymousAccess");
+        }
+    }
 
     /// <summary>
     /// Table reference.

@@ -1,0 +1,206 @@
+@*
+// --------------------------------------------------------------------------
+// Gurux Ltd
+//
+// Copyright (c) Gurux Ltd.
+//
+// This file is part of Gurux Device Framework.
+//
+// Commit: $Format:%H$
+// Date:   $Format:%cI$
+//
+// This software is available under either of the following licenses:
+//
+// 1. GNU General Public License, version 2 only (GPL-2.0-only).
+//    See the LICENSE file included with this distribution.
+//
+// 2. A commercial license granted by Gurux Ltd under a separate written
+//    agreement. Use under this option requires a valid commercial license
+//    and is governed by the terms of that agreement.
+//
+// If you have not obtained a commercial license from Gurux Ltd,
+// use of this software is governed by GPL-2.0-only.
+//
+// Commercial licensing: https://www.gurux.fi/
+//
+// SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+// --------------------------------------------------------------------------
+*@
+@namespace Gurux.DLMS.AMI.Client.Helpers
+@using Gurux.DLMS.AMI.Client.Rest
+@using Gurux.DLMS.AMI.Http
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Gurux.UI.Components.Enums
+@inject HttpClient Http
+@inject IServiceProvider Services
+@implements IDisposable
+
+@if (_snapshot != null)
+{
+    <GXDeferredDialog Title="@Properties.Resources.ModuleAnonymousAccess" OnCancel="Cancel" OnOk="SaveAsync"
+                      OkButtonTitle="@(_busy || _snapshot.Endpoints.Length == 0 ? string.Empty : Properties.Resources.Save)"
+                      CancelButtonTitle="@Properties.Resources.Cancel">
+        <p><strong>@_snapshot.ModuleId</strong></p>
+        <p>@Properties.Resources.ModuleAnonymousAccessDescription</p>
+        @if (_snapshot.Endpoints.Length == 0)
+        {
+            <p>@Properties.Resources.ModuleAnonymousAccessNone</p>
+        }
+        @if (_snapshot.ConfiguredEndpoints.Length != 0)
+        {
+            <p>@Properties.Resources.ModuleAnonymousAccessConfigured</p>
+        }
+        @foreach (var endpoint in _snapshot.Endpoints)
+        {
+            <div class="form-check" @key="endpoint">
+                <label class="form-check-label">
+                    <input type="checkbox" class="form-check-input" checked="@_selected.Contains(endpoint)"
+                           disabled="@(_busy || _snapshot.ConfiguredEndpoints.Contains(endpoint, StringComparer.Ordinal))"
+                           @onchange="args => Select(endpoint, args)" />
+                    <code>@endpoint</code>
+                </label>
+            </div>
+        }
+        @if (_error != null)
+        {
+            <p role="alert" class="text-danger">@_error</p>
+        }
+    </GXDeferredDialog>
+}
+
+@code {
+    /// <summary>Review snapshot whose generation is submitted with the administrator's choices.</summary>
+    private GXModuleAnonymousEndpoints? _snapshot;
+    /// <summary>Exact route pairs currently selected in the dialog.</summary>
+    private HashSet<string> _selected = [];
+    /// <summary>Cancels pending HTTP work when the component is removed.</summary>
+    private readonly CancellationTokenSource _lifetime = new();
+    /// <summary>Prevents overlapping requests while declarations are loading.</summary>
+    private bool _loading;
+    /// <summary>Prevents duplicate saves and closing while a durable approval write is pending.</summary>
+    private bool _busy;
+    /// <summary>Localized API failure retained while the administrator reviews or retries the selection.</summary>
+    private string? _error;
+
+    /// <summary>Prompts an authorized administrator after immediate installation when new anonymous routes need consent.</summary>
+    /// <param name="moduleId">Stable identity of the installed module.</param>
+    /// <param name="restart">Whether installation is deferred until a restart and has no new active declarations yet.</param>
+    /// <returns>A task completing after the prompt is shown or no prompt is appropriate.</returns>
+    public async Task PromptAfterInstallAsync(string moduleId, bool restart)
+    {
+        if (restart)
+        {
+            return;
+        }
+        var authentication = Services.GetService<AuthenticationStateProvider>();
+        var authorization = Services.GetService<IAuthorizationService>();
+        if (authentication == null || authorization == null)
+        {
+            return;
+        }
+        var user = (await authentication.GetAuthenticationStateAsync()).User;
+        if (user.IsInRole(GXRoles.Admin) && (await authorization.AuthorizeAsync(user, null, GXModulePolicies.Edit)).Succeeded)
+        {
+            await ShowAsync(moduleId, true);
+        }
+    }
+
+    /// <summary>Loads the selected module's declarations for explicit administrator consent.</summary>
+    /// <param name="moduleId">Stable module identity.</param>
+    /// <param name="onlyUnapproved">Whether to show the dialog only when new declarations need consent.</param>
+    /// <returns>A task completing after the dialog is displayed or an unnecessary prompt is skipped.</returns>
+    public async Task ShowAsync(string moduleId, bool onlyUnapproved = false)
+    {
+        if (_loading || _snapshot != null)
+        {
+            return;
+        }
+        _loading = true;
+        try
+        {
+            var snapshot = await Http.GetAsJsonAsync<GXModuleAnonymousEndpoints>(
+                "api/Module/AnonymousEndpoints?id=" + Uri.EscapeDataString(moduleId), _lifetime.Token);
+            var selected = snapshot.ApprovedEndpoints.Concat(snapshot.ConfiguredEndpoints).ToHashSet(StringComparer.Ordinal);
+            if (onlyUnapproved && snapshot.Endpoints.All(selected.Contains))
+            {
+                return;
+            }
+            _snapshot = snapshot;
+            _selected = selected;
+            _error = null;
+            StateHasChanged();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    /// <summary>Changes one route selection while preserving host-configured read-only approvals.</summary>
+    /// <param name="endpoint">Exact route pair being changed.</param>
+    /// <param name="args">Checkbox state supplied by the UI.</param>
+    private void Select(string endpoint, ChangeEventArgs args)
+    {
+        if (_busy || _snapshot == null || _snapshot.ConfiguredEndpoints.Contains(endpoint, StringComparer.Ordinal))
+        {
+            return;
+        }
+        if (args.Value is true)
+        {
+            _selected.Add(endpoint);
+        }
+        else
+        {
+            _selected.Remove(endpoint);
+        }
+    }
+
+    /// <summary>Persists only the explicit selection and retains the dialog if the host rejects or cannot save it.</summary>
+    /// <returns>A task completing after the approval request succeeds or its error is shown.</returns>
+    private async Task SaveAsync()
+    {
+        if (_busy || _snapshot == null)
+        {
+            return;
+        }
+        _busy = true;
+        _error = null;
+        try
+        {
+            _snapshot.ApprovedEndpoints = _selected.Except(_snapshot.ConfiguredEndpoints, StringComparer.Ordinal).ToArray();
+            await Http.PostAsJson<GXModuleAnonymousEndpoints>("api/Module/AnonymousEndpoints", _snapshot, _lifetime.Token);
+            _snapshot = null;
+            Services.GetService<IGXNotificationService>()?.Add(new GXNotificationItem(NotificationLevel.Success,
+                Properties.Resources.ModuleAnonymousAccess, Properties.Resources.ModuleAnonymousAccessSaved, "Modules.AnonymousAccess"));
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            // Component disposal cancels its request without reporting a stale UI failure.
+        }
+        catch (Exception error)
+        {
+            _error = error.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>Closes an idle review without changing the saved approvals.</summary>
+    private void Cancel()
+    {
+        if (!_busy)
+        {
+            _snapshot = null;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

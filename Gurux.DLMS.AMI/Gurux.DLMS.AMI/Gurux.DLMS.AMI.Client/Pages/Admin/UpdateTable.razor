@@ -35,6 +35,7 @@
 @inject HttpClient Http
 @inject NavigationManager Navigation
 @inject IServiceProvider Services
+<ModuleAnonymousAccessDialog @ref="_anonymousAccessDialog" />
 
 @if (Modules)
 {
@@ -94,6 +95,8 @@
     private bool _updating;
     /// <summary>References the pending-update panel so changes to the installation queue can refresh it.</summary>
     private ModulePendingUpdatesPanel? _pendingUpdatesPanel;
+    /// <summary>Reviews newly introduced anonymous routes after immediate module updates.</summary>
+    private ModuleAnonymousAccessDialog? _anonymousAccessDialog;
 
     private void SelectVersion(string id, object? value)
     {
@@ -121,6 +124,10 @@
 
             using var progress = Services.GetService<IGXProgress>()?.ProgressStart(Gurux.DLMS.AMI.Client.Properties.Resources.UpdatingModule);
             var result = await Http.PostAsJson<InstallModuleResponse>("api/Module/Install", new InstallModule { Module = new GXModule(module.Id), VersionId = version });
+            if (_anonymousAccessDialog != null)
+            {
+                await _anonymousAccessDialog.PromptAfterInstallAsync(module.Id, result.Restart);
+            }
             notifications?.Add(new GXNotificationItem(Gurux.UI.Components.Enums.NotificationLevel.Success, result.Restart ? Properties.Resources.ModuleUpdatePrepared : Properties.Resources.ModuleUpdated, "", "Updates.Module"));
             await OnUpdated.InvokeAsync();
             if (_pendingUpdatesPanel != null)

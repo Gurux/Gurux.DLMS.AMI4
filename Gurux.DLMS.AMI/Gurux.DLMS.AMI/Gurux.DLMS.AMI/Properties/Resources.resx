@@ -1570,6 +1570,9 @@
   <data name="CommunitySubmissionReceiptUnconfirmed" xml:space="preserve">
     <value>The submission may have arrived, but its receipt could not be confirmed. Check with the community administrator before submitting again.</value>
   </data>
+  <data name="CommunitySubmissionRejectedByAccessRules" xml:space="preserve">
+    <value>The community server rejected the submission (HTTP {0}). Its administrator must allow anonymous access to the module's submission and status endpoints before you try again.</value>
+  </data>
   <data name="HttpProxyDisabled" xml:space="preserve">
     <value>HTTP proxy is disabled.</value>
   </data>
@@ -1602,5 +1605,17 @@
   </data>
   <data name="HttpProxyTargetNotAllowed" xml:space="preserve">
     <value>Proxy target is not allowed.</value>
+  </data>
+  <data name="ModuleAnonymousEndpointNotDeclared" xml:space="preserve">
+    <value>Only anonymous endpoints declared by this module can be approved.</value>
+  </data>
+  <data name="ModuleAnonymousEndpointsChanged" xml:space="preserve">
+    <value>The module changed while its anonymous endpoints were being reviewed. Reload its anonymous access settings and try again.</value>
+  </data>
+  <data name="ModuleAnonymousModuleNotActive" xml:space="preserve">
+    <value>Start the module before managing its anonymous endpoints.</value>
+  </data>
+  <data name="ModuleAnonymousAccessUseModuleSettings" xml:space="preserve">
+    <value>Manage module anonymous access through the module's anonymous access settings.</value>
   </data>
 </root>

@@ -5625,6 +5625,51 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Anonymous access.
+        /// </summary>
+        internal static string ModuleAnonymousAccess {
+            get {
+                return ResourceManager.GetString("ModuleAnonymousAccess", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Some endpoints are enabled by the server configuration and cannot be changed here..
+        /// </summary>
+        internal static string ModuleAnonymousAccessConfigured {
+            get {
+                return ResourceManager.GetString("ModuleAnonymousAccessConfigured", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Select which endpoints may be used without signing in. Only the selected endpoints are approved..
+        /// </summary>
+        internal static string ModuleAnonymousAccessDescription {
+            get {
+                return ResourceManager.GetString("ModuleAnonymousAccessDescription", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to This module does not declare any anonymous endpoints..
+        /// </summary>
+        internal static string ModuleAnonymousAccessNone {
+            get {
+                return ResourceManager.GetString("ModuleAnonymousAccessNone", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Anonymous access settings have been saved..
+        /// </summary>
+        internal static string ModuleAnonymousAccessSaved {
+            get {
+                return ResourceManager.GetString("ModuleAnonymousAccessSaved", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Module data.
         /// </summary>
         internal static string ModuleData {

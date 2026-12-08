@@ -52,6 +52,7 @@
     @_title
 </h1>
 <ModuleRemovalDialog @ref="_removalDialog" Removed="OnModuleRemovedAsync" />
+<ModuleAnonymousAccessDialog @ref="_anonymousAccessDialog" />
 @if (!isAdding && !string.IsNullOrWhiteSpace(Active.Id))
 {
     <ModulePendingUpdatesPanel @ref="_pendingUpdatesPanel" ModuleId="@Active.Id" OnApplied="RefreshInstalledModuleAsync" />
@@ -96,6 +97,8 @@
     private Type? _configurationUI;
     /// <summary>References the module-removal dialog used to preview and confirm the removal operation.</summary>
     private ModuleRemovalDialog? _removalDialog;
+    /// <summary>Requests administrator consent for anonymous routes after an uploaded module is installed.</summary>
+    private ModuleAnonymousAccessDialog? _anonymousAccessDialog;
     /// <summary>Cancels outstanding asynchronous work when the component is disposed.</summary>
     private readonly CancellationTokenSource _lifetime = new();
     /// <summary>Prevents late callbacks from updating a component after its subscriptions are released.</summary>
@@ -270,6 +273,10 @@
                         action = CrudAction.Update;
                         Action = "Edit";
                         EditorMenu.Set(Active, action, OnSave, OnCancel);
+                        if (_anonymousAccessDialog != null)
+                        {
+                            await _anonymousAccessDialog.PromptAfterInstallAsync(Active.Id, ret.Restart);
+                        }
                         StateHasChanged();
                     }
                 }

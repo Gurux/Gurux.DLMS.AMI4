@@ -57,6 +57,8 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
 {
     /// <summary>Protects shared in-memory state against concurrent access.</summary>
     private readonly Lock _sync = new();
+    /// <summary>Host-owned approvals kept outside module settings and loaded before route publication.</summary>
+    private readonly GXModuleAnonymousAccessStore? _anonymousAccess = host.GetService<GXModuleAnonymousAccessStore>();
     /// <summary>Tracks dependencies and exported services between loaded modules.</summary>
     private readonly GXModuleDependencyGraph _dependencyGraph = new();
     /// <summary>Registered entries indexed for lookup by this component.</summary>
@@ -311,17 +313,20 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
             }
         }
     }
-    /// <summary>Performs the activate operation.</summary>
-    /// <param name="module">The module.</param>
-    /// <param name="path">The path.</param>
-    /// <param name="version">The version.</param>
-    /// <param name="settings">The settings.</param>
-    /// <param name="unload">The unload.</param>
+    /// <summary>Initializes a module generation and publishes its services and approved routes after successful startup.</summary>
+    /// <param name="module">Module instance whose registrations and lifecycle callbacks are invoked.</param>
+    /// <param name="path">Main assembly path used to discover the generation's executable assets.</param>
+    /// <param name="version">Module version displayed in the runtime manifest.</param>
+    /// <param name="settings">Persisted module settings, or null to use registered defaults.</param>
+    /// <param name="unload">Optional callback releasing the generation's assembly load context during cleanup.</param>
     /// <param name="cancellationToken">Token used to cancel the operation.</param>
-    /// <param name="beforeStart">The before start.</param>
-    /// <param name="beforePublish">The before publish.</param>
-    /// <param name="start">The start.</param>
-    /// <param name="uninstallOptions">The uninstall options.</param>
+    /// <param name="beforeStart">Optional installation or update operation completed before module startup.</param>
+    /// <param name="beforePublish">Optional persistence operation completed before the generation becomes visible.</param>
+    /// <param name="start">Whether to start the generation and publish its services and endpoints.</param>
+    /// <param name="uninstallOptions">Optional removal policy for an uninstall-only activation.</param>
+    /// <returns>The generation's final runtime manifest after activation or uninstall-only execution.</returns>
+    /// <exception cref="ArgumentException">The module identifier or a registration is invalid.</exception>
+    /// <exception cref="InvalidOperationException">A conflicting generation, registration or dependency prevents activation.</exception>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1068:CancellationToken parameters must come last", Justification = "The existing parameter order is retained for source compatibility with modules and callers.")]
     public async Task<AmiModuleManifest> ActivateAsync(IGXAmiModule module, string path, string version, string? settings,
         Func<ValueTask>? unload = null, CancellationToken cancellationToken = default,
@@ -329,6 +334,10 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
         Func<CancellationToken, Task>? beforePublish = null, bool start = true, AmiModuleUninstallOptions? uninstallOptions = null)
     {
         ArgumentNullException.ThrowIfNull(module);
+        if (_anonymousAccess != null)
+        {
+            await _anonymousAccess.InitializeAsync(cancellationToken);
+        }
         uninstallOptions?.Validate();
         if (!MyRegex().IsMatch(module.Id))
         {
@@ -757,7 +766,8 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
         }
         NotifyChanged();
     }
-    /// <summary>Performs the get endpoints operation.</summary>
+    /// <summary>Builds active route snapshots with effective anonymous access metadata for the current host approvals.</summary>
+    /// <returns>Generation-bound endpoint definitions whose delegates recheck the requested HTTP method at dispatch.</returns>
     public IReadOnlyList<AmiPublishedEndpoint> GetEndpoints()
     {
         lock (_sync)
@@ -766,7 +776,8 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
         => new AmiPublishedEndpoint(p.Key, p.Value.Generation, i, "/api/modules/" + p.Key + "/" + e.Pattern.Trim('/'), [.. e.Methods], [.. e.Policies])
         {
             HasAuthenticator = p.Value.AuthenticatorType != null,
-            IsAnonymous = e.Methods.Length != 0 && e.Methods.All(method => GXModuleAnonymousAccess.IsAllowed(configuration, p.Key, e, method))
+            // Dispatch rechecks the exact method, including unapproved methods on a shared route.
+            IsAnonymous = e.Methods.Any(method => GXModuleAnonymousAccess.IsAllowed(configuration, p.Key, e, method, _anonymousAccess))
         }))];
         }
     }
@@ -1115,11 +1126,12 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
         }
     }
 
-    /// <summary>Performs the dispatch endpoint operation.</summary>
-    /// <param name="id">The item identifier.</param>
-    /// <param name="index">The index.</param>
-    /// <param name="context">The context.</param>
-    /// <param name="generation">The generation.</param>
+    /// <summary>Dispatches a leased module endpoint after checking the exact requested method's host approval or authorization.</summary>
+    /// <param name="id">Stable identity owning the requested endpoint.</param>
+    /// <param name="index">Endpoint registration index in the leased generation.</param>
+    /// <param name="context">HTTP request, authenticated principal and response receiving the result.</param>
+    /// <param name="generation">Optional generation identifier that rejects dispatch to a replacement generation.</param>
+    /// <returns>A task completing after the module handler returns or the request is rejected.</returns>
     public async Task DispatchEndpointAsync(string id, int index, HttpContext context, string? generation = null)
     {
         bool dispatched = false;
@@ -1129,7 +1141,7 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
             {
                 dispatched = true;
                 // Check the leased generation's declaration, never caller-supplied endpoint metadata.
-                if (!GXModuleAnonymousAccess.IsAllowed(configuration, id, entry.Endpoints[index], context.Request.Method))
+                if (!GXModuleAnonymousAccess.IsAllowed(configuration, id, entry.Endpoints[index], context.Request.Method, _anonymousAccess))
                 {
                     if (context.User.Identity?.IsAuthenticated != true)
                     {

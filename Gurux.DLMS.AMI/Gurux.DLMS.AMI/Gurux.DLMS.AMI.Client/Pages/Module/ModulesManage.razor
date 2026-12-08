@@ -45,6 +45,7 @@
 @inject NavigationManager NavigationManager
 @inject HttpClient Http
 @implements IDisposable
+<ModuleAnonymousAccessDialog @ref="_anonymousAccessDialog" />
 
 <GXHelpContext Topic="ModulesManage" />
 
@@ -129,6 +130,8 @@
 <br />
 
 @code {
+    /// <summary>Reviews administrator consent for anonymous routes after installing a module.</summary>
+    private ModuleAnonymousAccessDialog? _anonymousAccessDialog;
     private string? CatalogVersionLabel(string id, string value)
     {
         if (string.IsNullOrEmpty(value))
@@ -288,7 +291,8 @@
     /// <summary>
     /// Install new module.
     /// </summary>
-    public async void OnInstall()
+    /// <returns>A task completing after installation and any required anonymous route review is displayed.</returns>
+    public async Task OnInstall()
     {
         try
         {
@@ -304,7 +308,11 @@
                 selected = _versions.GetValueOrDefault(table.Active.Id)?.FirstOrDefault(v => v.Installable)?.Id ?? Guid.Empty;
             }
             InstallModule req = new InstallModule() { Module = new GXModule(table.Active.Id), VersionId = selected != Guid.Empty ? selected : null };
-            await Http.PostAsJson<InstallModuleResponse>("api/Module/Install", req, (progressScope3?.CancellationToken ?? CancellationToken.None));
+            var result = await Http.PostAsJson<InstallModuleResponse>("api/Module/Install", req, (progressScope3?.CancellationToken ?? CancellationToken.None));
+            if (_anonymousAccessDialog != null)
+            {
+                await _anonymousAccessDialog.PromptAfterInstallAsync(req.Module.Id, result.Restart);
+            }
         }
         catch (AccessTokenNotAvailableException exception)
         {

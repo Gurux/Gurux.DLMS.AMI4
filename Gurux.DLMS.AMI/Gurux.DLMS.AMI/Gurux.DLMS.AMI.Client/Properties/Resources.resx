@@ -3316,4 +3316,19 @@
     <data name="Standard" xml:space="preserve"><value>Standard</value></data>
   <data name="ChangeMeterPassword" xml:space="preserve"><value>Change meter password</value></data>
   <data name="EditNotification" xml:space="preserve"><value>Edit notification</value></data>
+  <data name="ModuleAnonymousAccess" xml:space="preserve">
+    <value>Anonymous access</value>
+  </data>
+  <data name="ModuleAnonymousAccessConfigured" xml:space="preserve">
+    <value>Some endpoints are enabled by the server configuration and cannot be changed here.</value>
+  </data>
+  <data name="ModuleAnonymousAccessDescription" xml:space="preserve">
+    <value>Select which endpoints may be used without signing in. Only the selected endpoints are approved.</value>
+  </data>
+  <data name="ModuleAnonymousAccessNone" xml:space="preserve">
+    <value>This module does not declare any anonymous endpoints.</value>
+  </data>
+  <data name="ModuleAnonymousAccessSaved" xml:space="preserve">
+    <value>Anonymous access settings have been saved.</value>
+  </data>
 </root>

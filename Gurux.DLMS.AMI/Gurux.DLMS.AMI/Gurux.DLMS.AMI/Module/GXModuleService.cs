@@ -616,6 +616,7 @@ internal sealed partial class GXModuleService : IGXModuleService, IDisposable
                 // The repository removes their metadata after this operation returns.
                 if (!GXModuleInstallPlanner.IsInstalled(stored))
                 {
+                    await _runtime.RevokeAnonymousEndpointsAsync(module.Id, cancellationToken);
                     return;
                 }
                 var (instance, context) = Load(ResolvePath(stored));
@@ -627,6 +628,7 @@ internal sealed partial class GXModuleService : IGXModuleService, IDisposable
                     }, cancellationToken,
                     start: false, uninstallOptions: uninstallOptions);
             }
+            await _runtime.RevokeAnonymousEndpointsAsync(module.Id, cancellationToken);
             // Development directories belong to the developer and are never deleted.
             var preparedPrefix = ManagedPath(stored.Id, (stored.Version ?? "0") + ".prepared-");
             bool preparedPackage = stored.Path != null && Path.GetFullPath(stored.Path).StartsWith(preparedPrefix,
