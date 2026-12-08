@@ -64,6 +64,7 @@
 <AuthorizeView Roles="@GXRoles.Admin" Policy="@GXModulePolicies.Add">
     <GXMenuControl RightCorner="true">
         <ChildContent>
+            <GXMenuEntry Text="@Properties.Resources.Update" Id="UpdateInstalled" OnClick="@OnUpdateInstalledAsync" Policy="@GXModulePolicies.Edit" ReadOnly="@(_updatingInstalled || !_hasInstalledUpdates)" />
             <GXMenuEntry Text="@Properties.Resources.Add" Id="Add" OnClick="@OnAdd" />
         </ChildContent>
     </GXMenuControl>
@@ -131,12 +132,12 @@
             </GXFh>
         </FilterContent>
         <MenuContent>
-            @if (IsInstalled(table?.Active))
+            @if (CanUpdate(table?.Active))
             {
                 <GXContextMenuItem Text="@Properties.Resources.Update" Id="update" OnClick="@OnInstallAsync"
                                  Policy="@GXModulePolicies.Add" />
             }
-            else if (!string.IsNullOrWhiteSpace(table?.Active?.AvailableVersion))
+            else if (!IsInstalled(table?.Active) && !string.IsNullOrWhiteSpace(table?.Active?.AvailableVersion))
             {
                 <GXContextMenuItem Text="@Properties.Resources.Install" Id="install" OnClick="@OnInstallAsync"
                                  Policy="@GXModulePolicies.Add" />
@@ -168,9 +169,12 @@
             </GXTd>
             <GXTd Id="Version">@module.Version</GXTd>
             <GXTd Id="AvailableVersion">
-                <GXInputDropdown TValue="Guid" class="form-select form-select-sm" Value="@_selectedVersions.GetValueOrDefault(module.Id, _versions.GetValueOrDefault(module.Id)?.FirstOrDefault(v => v.Installable)?.Id ?? Guid.Empty)" Disabled="@(!_versions.GetValueOrDefault(module.Id)?.Any(v => v.Installable) ?? true)" ValueChanged="@(value => SelectCatalogVersion(module.Id, value))" Items="@CatalogVersionItems(module.Id)" Formatter="@(value => CatalogVersionLabel(module, value))" RememberValue="false" />
+                @if ((module.Status.GetValueOrDefault() & ModuleStatus.CustomBuild) == 0)
+                {
+                    <GXInputDropdown TValue="Guid" class="form-select form-select-sm" Value="@_selectedVersions.GetValueOrDefault(module.Id, _versions.GetValueOrDefault(module.Id)?.FirstOrDefault(v => v.Installable)?.Id ?? Guid.Empty)" Disabled="@(!_versions.GetValueOrDefault(module.Id)?.Any(v => v.Installable) ?? true)" ValueChanged="@(value => SelectCatalogVersion(module.Id, value))" Items="@CatalogVersionItems(module.Id)" Formatter="@(value => CatalogVersionLabel(module, value))" RememberValue="false" />
+                }
             </GXTd>
-            <GXTd Id="Status">@GXModulePresentation.For(module).Installation</GXTd>
+            <GXTd Id="Status">@(HasNewerRelease(module, module.AvailableVersion) ? Properties.Resources.UpdatesUpdateAvailable : GXModulePresentation.For(module).Installation)</GXTd>
             <GXTd Id="Enabled">@GXModulePresentation.For(module).Enabled</GXTd>
             <GXTd Id="RuntimeState">@GXModulePresentation.For(module).Runtime</GXTd>
             <GXTd Id="CreationTime">@ResourceStorage.DateTimeOffsetToString(module.CreationTime)</GXTd>
@@ -308,13 +312,92 @@
     /// <summary>Maps each selected module to the release chosen for installation.</summary>
     private readonly Dictionary<string, Guid> _selectedVersions = new();
 
+    /// <summary>Prevents duplicate requests while catalog discovery and update preparation are in progress.</summary>
+    private bool _updatingInstalled;
+
+    /// <summary>Records whether an installed catalog module has a newer installable release in the current channel.</summary>
+    private bool _hasInstalledUpdates;
+
+    /// <summary>Determines whether an installed catalog module has a newer catalog release.</summary>
+    /// <param name="module">Installed module whose catalog release is checked.</param>
+    /// <param name="availableVersion">Installable release version available in the selected channel.</param>
+    /// <returns>True when the module is installed, is not a custom build and has a strictly newer release.</returns>
+    private static bool HasNewerRelease(GXModule? module, string? availableVersion) => IsInstalled(module) &&
+        (module!.Status.GetValueOrDefault() & ModuleStatus.CustomBuild) == 0 &&
+        GXReleaseVersionComparer.TryNormalize(module.ReleaseVersion ?? module.Version, out var installed) &&
+        GXReleaseVersionComparer.TryNormalize(availableVersion, out var available) &&
+        GXReleaseVersionComparer.Instance.Compare(available, installed) > 0;
+
+    /// <summary>Checks whether the selected catalog release is a usable update for the active module.</summary>
+    /// <param name="module">Module selected in the table.</param>
+    /// <returns>True when the selected or default eligible release is newer than the installed release.</returns>
+    private bool CanUpdate(GXModule? module)
+    {
+        if (module == null)
+        {
+            return false;
+        }
+        var selected = _selectedVersions.GetValueOrDefault(module.Id);
+        var releases = _versions.GetValueOrDefault(module.Id);
+        var release = selected == Guid.Empty
+            ? releases?.FirstOrDefault(version => version.Installable && (_includePrereleases || !version.Prerelease))
+            : releases?.FirstOrDefault(version => version.Id == selected && version.Installable && (_includePrereleases || !version.Prerelease));
+        return HasNewerRelease(module, release?.Number);
+    }
+
+    /// <summary>Refreshes the catalog and updates all installed modules independently of the table selection and paging.</summary>
+    /// <returns>A task that completes after batch acceptance and the module/progress views have refreshed.</returns>
+    private async Task OnUpdateInstalledAsync()
+    {
+        if (_updatingInstalled || !_hasInstalledUpdates)
+        {
+            return;
+        }
+        _updatingInstalled = true;
+        using var progress = _progress?.ProgressStart(GXProgress.SavingModulesManage);
+        const string notificationKey = "Pages/Module/Modules.UpdateInstalled";
+        _notificationService?.RemoveByKey(notificationKey);
+        try
+        {
+            var url = _includePrereleases ? "api/Module/UpdateInstalled?includePrereleases=true" : "api/Module/UpdateInstalled";
+            int count = await Http.PostAsJson<int>(url, new { }, progress?.CancellationToken ?? CancellationToken.None);
+            if (count == 0)
+            {
+                _notificationService?.Add(new GXNotificationItem(NotificationLevel.Information, Properties.Resources.UpdatesUpToDate, "", notificationKey));
+            }
+            await Updated();
+            if (_pendingUpdatesPanel != null)
+            {
+                await _pendingUpdatesPanel.RefreshAsync();
+            }
+        }
+        catch (AccessTokenNotAvailableException error)
+        {
+            error.Redirect();
+        }
+        catch (OperationCanceledException) when (progress?.CancellationToken.IsCancellationRequested == true)
+        {
+        }
+        catch (Exception error)
+        {
+            _notificationService?.ReportError(error, notificationKey);
+        }
+        finally
+        {
+            _updatingInstalled = false;
+        }
+    }
+
     private void OnAdd() => ClientHelpers.NavigateTo(NavigationManager, "/config/Module/Add");
 
     private static bool IsInstalled(GXModule? module) => module != null &&
         (module.Status.GetValueOrDefault() & (ModuleStatus.Installed | ModuleStatus.CustomBuild)) != 0;
 
+    /// <summary>Clears release selections and refreshes update availability for the newly selected release channel.</summary>
+    /// <returns>A task that completes after the module table refreshes.</returns>
     private Task ChannelChangedAsync()
     {
+        _hasInstalledUpdates = false;
         _selectedVersions.Clear();
         if (table != null)
         {
@@ -331,6 +414,8 @@
         }
     }
 
+    /// <summary>Installs the selected catalog package or updates an installed module only to a newer eligible release.</summary>
+    /// <returns>A task that completes after the package request and the affected views refresh.</returns>
     private async Task OnInstallAsync()
     {
         try
@@ -339,6 +424,11 @@
             if (module == null)
             {
                 throw new InvalidOperationException(Properties.Resources.NoItemIsSelected);
+            }
+
+            if (IsInstalled(module) && !CanUpdate(module))
+            {
+                return;
             }
 
             var version = _selectedVersions.GetValueOrDefault(module.Id);
@@ -486,8 +576,12 @@
         }
     }
 
+    /// <summary>Loads the requested table page and checks all visible catalog modules for installed updates.</summary>
+    /// <param name="request">Paging, sorting, visibility and cancellation settings for the table request.</param>
+    /// <returns>The requested module rows and total row count.</returns>
     private async ValueTask<ItemsProviderResult<GXModule>> GetItems(GXItemsProviderRequest request)
     {
+        _hasInstalledUpdates = false;
         //Don't clear status or error is lost.
         using var progressScope1 = _progress?.ProgressStart(GXProgress.RetrievingModules);
         try
@@ -509,6 +603,17 @@
             }
             var ret = await Http.PostAsJson<ListModulesResponse>("api/Module/List", req, request.CancellationToken);
             _versions = ret.CatalogVersions;
+            // Bulk update availability must include modules outside the current page and filters.
+            var catalog = await Http.PostAsJson<ListModulesResponse>("api/Module/List", new ListModules
+            {
+                CatalogOnly = true,
+                IncludePrereleases = _includePrereleases,
+                Index = 0,
+                Count = 0,
+                AllUsers = request.ShowAllUserData
+            }, request.CancellationToken);
+            _hasInstalledUpdates = catalog.Modules?.Any(module => HasNewerRelease(module, module.AvailableVersion)) == true;
+            await InvokeAsync(StateHasChanged);
             return new ItemsProviderResult<GXModule>((ret.Modules ?? []), ClientHelpers.ToVirtualizedCount(ret.Count));
         }
         catch (TaskCanceledException)

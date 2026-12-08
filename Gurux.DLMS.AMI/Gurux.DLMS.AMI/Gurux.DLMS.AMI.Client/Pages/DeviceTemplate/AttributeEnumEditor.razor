@@ -74,7 +74,7 @@
     </fieldset>
     @if (_draft != null && _dialogContext != null)
     {
-        <GXDialog @key="_draft" Title="@DialogTitle" Save="false" ManageFocus="true"
+        <GXDeferredDialog @key="_draft" Title="@DialogTitle" Save="false" ManageFocus="true"
                   OkButtonTitle="@(_deleting ? Properties.Resources.Remove : Properties.Resources.Save)"
                   CancelButtonTitle="@Properties.Resources.Cancel" OnOk="ApplyDialogAsync" OnCancel="CancelDialog">
             <CascadingValue Value="_dialogContext" IsFixed="true">
@@ -108,7 +108,7 @@
                     <p role="alert" class="text-danger">@_dialogError</p>
                 }
             </CascadingValue>
-        </GXDialog>
+        </GXDeferredDialog>
     }
 
 }

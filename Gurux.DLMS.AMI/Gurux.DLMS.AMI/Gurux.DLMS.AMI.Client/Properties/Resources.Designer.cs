@@ -1272,6 +1272,15 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Change meter password.
+        /// </summary>
+        internal static string ChangeMeterPassword {
+            get {
+                return ResourceManager.GetString("ChangeMeterPassword", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Changes.
         /// </summary>
         internal static string Changes {
@@ -2816,6 +2825,15 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         internal static string EditCopy {
             get {
                 return ResourceManager.GetString("EditCopy", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Edit notification.
+        /// </summary>
+        internal static string EditNotification {
+            get {
+                return ResourceManager.GetString("EditNotification", resourceCulture);
             }
         }
         

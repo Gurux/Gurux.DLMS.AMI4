@@ -45,6 +45,7 @@
 <GXHelpContext Topic="GatewaysSelector" />
 
 <GXRelationshipSelector TItem="GXGateway" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)Active, "Gateways"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems"
                         Disabled="@Disabled">

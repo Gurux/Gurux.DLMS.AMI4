@@ -58,7 +58,7 @@
 
 @if (_active != null)
 {
-    <GXDialog OnCancel="Cancel"
+    <GXDeferredDialog OnCancel="Cancel"
             CancelButtonTitle="@Properties.Resources.Close"
             OkButtonTitle="@Properties.Resources.Save"
             OnOk="Save">
@@ -86,25 +86,25 @@
                             <div class="form-group">
                                 <GXCopyButton Value="@_active.Name">@Properties.Resources.Name</GXCopyButton>
                                 <InputText id="name" class="form-control"
-                                           @bind-Value="_active.Name" />
+                                           @bind-Value="_active.Name" readonly="@DefinitionReadOnly" />
                             </div>
                             <div class="form-group">
                                 <label>@Properties.Resources.Link</label>
                                 <InputText id="url" class="form-control"
-                                           @bind-Value="_active.Url" />
+                                           @bind-Value="_active.Url" readonly="@DefinitionReadOnly" />
                             </div>
                             <div class="form-group">
                                 <label>@Properties.Resources.Description</label>
                                 <InputText id="description" class="form-control"
-                                           @bind-Value="_active.Description" />
+                                           @bind-Value="_active.Description" readonly="@DefinitionReadOnly" />
                             </div>
                             <div class="form-group">
                                 <label for="link-icon"><GXLocalizedText Value="@Properties.Resources.Icon" /></label>
-                                <InputText id="link-icon" class="form-control" @bind-Value="_active.Icon" />
+                                <InputText id="link-icon" class="form-control" @bind-Value="_active.Icon" readonly="@DefinitionReadOnly" />
                             </div>
                             <div class="form-group">
                                 <label for="link-component"><GXLocalizedText Value="@Properties.Resources.ComponentType" /></label>
-                                <InputText id="link-component" class="form-control" @bind-Value="_active.TargetType" />
+                                <InputText id="link-component" class="form-control" @bind-Value="_active.TargetType" readonly="@DefinitionReadOnly" />
                             </div>
                             <div class="form-group">
                                 <label for="link-visibility"><GXLocalizedText Value="@Properties.Resources.Visibility" /></label>
@@ -115,18 +115,28 @@
                             </div>
                             <div class="form-group">
                                 <label for="link-configuration"><GXLocalizedText Value="@Properties.Resources.Configuration" /></label>
-                                <GXInputDropdown id="link-configuration" class="form-control" @bind-Value="ConfigurationChoice" RememberValue="false" Items="@ConfigurationChoiceItems"><Template Context="choice"><GXLocalizedText Value="@choice.Label" /></Template></GXInputDropdown>
+                                <GXInputDropdown id="link-configuration" class="form-control" @bind-Value="ConfigurationChoice" Disabled="@DefinitionReadOnly" RememberValue="false" Items="@ConfigurationChoiceItems"><Template Context="choice"><GXLocalizedText Value="@choice.Label" /></Template></GXInputDropdown>
                             </div>
                         </div>
 
                     </div>
                 </GeneralContent>
                 <PolicyContent>
-                    <Gurux.UI.Components.GXPolicyEditor @bind-Value="_active.Policies" Disabled="@(_action == CrudAction.Delete)" />
+                    <GXAccordion Id="link-access-policies">
+                        <HeaderTemplate>
+                            <div>
+                                <strong>@Properties.Resources.Policies</strong>
+                                <div>@(_active.Policies?.Count > 0 ? string.Join(", ", _active.Policies) : Properties.Resources.None)</div>
+                            </div>
+                        </HeaderTemplate>
+                        <ChildContent>
+                            <Gurux.UI.Components.GXPolicyEditor @bind-Value="_active.Policies" Disabled="@(_action == CrudAction.Delete)" />
+                        </ChildContent>
+                    </GXAccordion>
                 </PolicyContent>
             </PolicyTabs>
         </EditForm>
-    </GXDialog>
+    </GXDeferredDialog>
 }
 <p>
     <GXMenuControl RightCorner=true>
@@ -176,6 +186,9 @@
 <br />
 
 @code {
+    /// <summary>Prevents changes to an existing configuration entry's definition while allowing new entries to be defined.</summary>
+    private bool DefinitionReadOnly => Menu?.Kind == Gurux.DLMS.AMI.Shared.DTOs.Enums.MenuKind.Configuration && _action != CrudAction.Create;
+
     private sealed record DropdownChoice<T>(T Value, string? Label);
     private IEnumerable<DropdownChoice<Guid?>> ConfigurationChoiceItems
     {
@@ -338,8 +351,9 @@
     }
 
     /// <summary>
-    /// Add new link .
+    /// Opens a new link draft and defers ordinary menu refreshes until the dialog closes.
     /// </summary>
+    /// <returns>A task completing after configuration choices and the new dialog are displayed.</returns>
     public async Task OnAdd()
     {
         _editingLink = null;
@@ -426,9 +440,10 @@
     }
 
     /// <summary>
-    /// Edit menu link.
+    /// Opens an isolated link draft while deferring ordinary menu refreshes that could replace its owner.
     /// </summary>
-
+    /// <param name="link">Existing menu link whose values are copied into the dialog.</param>
+    /// <returns>A task completing after configuration choices and the editing dialog are displayed.</returns>
     private async Task Edit(GXMenuLink link)
     {
         _action = CrudAction.Update;
@@ -467,8 +482,9 @@
     }
 
     /// <summary>
-    /// Save link objects.
+    /// Validates and applies the dialog draft before closing it and releasing pending menu refreshes.
     ///</summary>
+    /// <returns>A task completing after the draft is applied, or after validation keeps the dialog open.</returns>
     public async System.Threading.Tasks.Task Save()
     {
         try
@@ -504,8 +520,9 @@
     }
 
     /// <summary>
-    /// Hide link dialog.
+    /// Discards the dialog draft and releases pending ordinary menu refreshes.
     /// </summary>
+    /// <returns>A task completing after the dialog closes and pending menu data is refreshed.</returns>
     public async Task Cancel()
     {
         _active = null;

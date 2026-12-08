@@ -45,6 +45,7 @@
 <GXHelpContext Topic="SchedulesSelector" />
 
 <GXRelationshipSelector TItem="GXSchedule" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)Active, "Schedules"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems" Disabled="@Disabled">
     <ItemContent>

@@ -168,7 +168,8 @@ internal sealed partial class GXModuleService
             }
             prepared.Add(package.Id, description ?? throw new InvalidDataException("The prepared module has no entry point."));
         }
-        var nodes = prepared.Values.Where(item => stored.Single(current => current.Id.Equals(item.Candidate.Id, StringComparison.OrdinalIgnoreCase)).Enabled != false)
+        var nodes = prepared.Values.Where(item => !GXModuleInstallPlanner.IsExplicitlyDisabled(
+            stored.Single(current => current.Id.Equals(item.Candidate.Id, StringComparison.OrdinalIgnoreCase))))
             .ToDictionary(item => item.Candidate.Id, item => item.Candidate, StringComparer.OrdinalIgnoreCase);
         foreach (var current in stored.Where(item => item.Enabled == true && GXModuleInstallPlanner.IsInstalled(item) && !nodes.ContainsKey(item.Id)))
         {
@@ -295,7 +296,7 @@ internal sealed partial class GXModuleService
                         current.ReleaseVersion = package.Version;
                         current.Path = destination;
                         current.FileName = candidate.FileName;
-                        current.Enabled = package.Previous!.Enabled != false;
+                        current.Enabled = ShouldEnableUpdatedModule(package.Previous!);
                         current.Status = ModuleStatus.Installed | ModuleStatus.Installable;
                         connection.Update(transaction, GXUpdateArgs.Update(current, item => new
                         {

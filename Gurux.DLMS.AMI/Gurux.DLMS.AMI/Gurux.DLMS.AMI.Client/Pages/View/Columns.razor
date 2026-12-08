@@ -57,7 +57,7 @@
 
 @if (_active != null)
 {
-    <GXDialog OnCancel="Cancel"
+    <GXDeferredDialog OnCancel="Cancel"
             CancelButtonTitle="@Properties.Resources.Close"
             OkButtonTitle="@Properties.Resources.Save"
             OnOk="Save">
@@ -100,7 +100,7 @@
                 </PolicyContent>
             </PolicyTabs>
         </EditForm>
-    </GXDialog>
+    </GXDeferredDialog>
 }
 <p>
     <GXMenuControl RightCorner=true>

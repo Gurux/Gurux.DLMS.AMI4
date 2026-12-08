@@ -48,6 +48,7 @@
 <GXHelpContext Topic="AttributeTemplatesSelector" />
 
 <GXRelationshipSelector TItem="GXAttributeTemplate" @ref="_selectionContainer"
+                        RelationshipField="@(ScheduleParent?.Active is { } schedule ? GXEditContexts.RelationshipField(schedule, ReferenceEquals(Templates, schedule.DeviceGroupAttributeTemplates) ? nameof(schedule.DeviceGroupAttributeTemplates) : nameof(schedule.DeviceAttributeTemplates)) : null)"
                         SelectedItems="@(() => GetAttributes())"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems"
                         Disabled="@Disabled" OwnerMutates="true" OnAdded="OnAdded" OnRemoved="Removed">
@@ -75,6 +76,10 @@
 </GXRelationshipSelector>
 
 @code {
+    /// <summary>Receives the schedule whose device or device-group template relationship is edited.</summary>
+    [CascadingParameter]
+    private Gurux.DLMS.AMI.Client.Pages.Schedule.Schedule? ScheduleParent { get; set; }
+
     /// <summary>Gets or sets whether relationship changes are disabled by the parent editor.</summary>
     [Parameter]
     public bool Disabled { get; set; }

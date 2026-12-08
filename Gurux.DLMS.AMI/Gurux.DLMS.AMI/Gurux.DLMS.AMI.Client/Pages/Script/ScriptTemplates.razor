@@ -63,7 +63,7 @@
     [Parameter]
     public Guid? Id { get; set; }
 
-    /// <summary>Prevents overlapping requests while checking is in progress.</summary>
+    /// <summary>Prevents duplicate submissions until the server acknowledges the queued check.</summary>
     private bool _checking;
     /// <summary>Caches script packages offered by the community catalog.</summary>
     private IReadOnlyList<GXAvailableUpdate> _catalogScripts = [];
@@ -79,11 +79,14 @@
     private DateTimeOffset? _checked;
     /// <summary>Subscribes to server notifications that refresh the displayed data.</summary>
     private IGXNotifier? _notifier;
+    /// <summary>Monitors accepted checks independently of this page and reports successful catalog completion.</summary>
+    private GXBackgroundTaskNotifications? _checks;
     /// <summary>Creates progress scopes that keep the page's commands synchronized with asynchronous operations.</summary>
     private IGXProgress? _progress;
     /// <summary>Publishes operation results and failures to the page's notification UI.</summary>
     private IGXNotificationService? _notificationService;
 
+    /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
         _notifier = Services.GetService<IGXNotifier>();
@@ -95,6 +98,8 @@
         _canCheck = (await authorization.AuthorizeAsync(state.User, GXUpdatePolicies.Admin)).Succeeded;
         if (_canCheck && !_disposed)
         {
+            _checks = Services.GetRequiredService<GXBackgroundTaskNotifications>();
+            _checks.ScriptCheckCompleted += OnScriptCheckCompleted;
             _notifier?.On<IEnumerable<GXTarget>>(this, nameof(IGXHubEvents.OnUpdate), items =>
             {
                 if (items.Any(item => item.Type == GXConfigurationPolicies.Cron &&
@@ -114,6 +119,9 @@
         }
     }
 
+    /// <summary>Identifies full catalog completion notifications that also refresh script templates.</summary>
+    /// <param name="settings">Serialized background execution status from the authenticated hub.</param>
+    /// <returns>True when the notification concerns the full update check.</returns>
     private static bool IsCatalogCheckCompletion(string? settings)
     {
         if (string.IsNullOrWhiteSpace(settings))
@@ -130,6 +138,8 @@
         }
     }
 
+    /// <summary>Refreshes the last successful check time and offered script versions without applying source changes.</summary>
+    /// <returns>A task that completes after the latest authorized snapshot is rendered.</returns>
     private async Task RefreshCheckedAsync()
     {
         if (_disposed)
@@ -162,12 +172,24 @@
         }
     }
 
+    /// <summary>Reloads offered templates after an explicit catalog action changes them.</summary>
+    /// <returns>A task that completes after the refreshed snapshot is rendered.</returns>
     private async Task CatalogChangedAsync()
     {
         await RefreshCheckedAsync();
     }
 
-    /// <summary>Discovers catalog versions without replacing installed script source.</summary>
+    /// <summary>Refreshes the open page after service-owned script discovery completes without requiring a hub notification.</summary>
+    private void OnScriptCheckCompleted()
+    {
+        if (!_disposed)
+        {
+            _ = RefreshCheckedAsync();
+        }
+    }
+
+    /// <summary>Queues catalog discovery and releases page progress after acknowledgement, like submitting a device read.</summary>
+    /// <returns>A task that completes after the check has been accepted; global feedback tracks its remaining work.</returns>
     public async Task OnCheck()
     {
         if (_disposed || !_canCheck || _checking)
@@ -182,9 +204,7 @@
         try
         {
             var checks = Services.GetRequiredService<GXBackgroundTaskNotifications>();
-            var runId = await checks.CheckScriptsAsync(checkCancellation.Token);
-            await checks.WaitForCompletionAsync(runId, "update", checkCancellation.Token);
-            await RefreshCheckedAsync();
+            await checks.CheckScriptsAsync(checkCancellation.Token);
         }
         catch (AccessTokenNotAvailableException error)
         {
@@ -203,6 +223,7 @@
         }
     }
 
+    /// <inheritdoc />
     public void Dispose()
     {
         if (_disposed)
@@ -211,6 +232,10 @@
         }
         _disposed = true;
         Interlocked.Increment(ref _catalogRequest);
+        if (_checks != null)
+        {
+            _checks.ScriptCheckCompleted -= OnScriptCheckCompleted;
+        }
         _notifier?.RemoveListener(this);
         _lifetime.Cancel();
         _lifetime.Dispose();

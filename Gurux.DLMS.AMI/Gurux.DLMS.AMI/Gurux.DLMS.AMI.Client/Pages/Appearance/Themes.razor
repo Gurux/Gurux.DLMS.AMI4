@@ -48,12 +48,12 @@
 
 @if (_active != null)
 {
-    <GXDialog OnCancel="Cancel"
+    <GXDeferredDialog OnCancel="Cancel"
             CancelButtonTitle="@Properties.Resources.Cancel"
             OkButtonTitle="@Properties.Resources.Ok"
             OnOk="Save">
         <ThemeEditor Action="@CrudAction.Update" Active="@_active" AvailableThemes="@AvailableThemes"></ThemeEditor>
-    </GXDialog>
+    </GXDeferredDialog>
 }
 
 <GXViewTable ViewName="Appearance.Themes" ViewColumns="_viewColumnDefaults" ViewPolicies="@(new List<string> { GXAppearancePolicies.View })" TItem="GXAppearance" @ref="table"

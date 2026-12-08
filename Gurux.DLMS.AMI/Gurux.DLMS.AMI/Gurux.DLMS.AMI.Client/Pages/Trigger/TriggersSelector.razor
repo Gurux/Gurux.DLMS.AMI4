@@ -47,6 +47,7 @@
 <GXHelpContext Topic="TriggersSelector" />
 
 <GXRelationshipSelector TItem="GXTrigger" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)Active, "Triggers"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems" Disabled="@Disabled">
     <ItemContent>

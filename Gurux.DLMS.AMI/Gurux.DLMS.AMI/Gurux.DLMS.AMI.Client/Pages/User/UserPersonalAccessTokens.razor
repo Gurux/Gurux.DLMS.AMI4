@@ -69,7 +69,7 @@
         </GXTable>
         @if (_extensionToken != null)
         {
-            <GXDialog OnCancel="CancelExtension" CancelButtonTitle="@Properties.Resources.Cancel"
+            <GXDeferredDialog OnCancel="CancelExtension" CancelButtonTitle="@Properties.Resources.Cancel"
                     OkButtonTitle="@Properties.Resources.ExtendExpiration" OnOk="SaveExtensionAsync">
                 <h2>@Properties.Resources.ExtendExpiration</h2>
                 <p>@_extensionToken.Name</p>
@@ -85,7 +85,7 @@
                 {
                     <p class="text-danger" role="alert">@_extensionError</p>
                 }
-            </GXDialog>
+            </GXDeferredDialog>
         }
     </Authorized>
 </AuthorizeView>

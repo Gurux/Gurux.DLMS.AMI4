@@ -46,6 +46,7 @@
 <GXHelpContext Topic="KeyManagementsSelector" />
 
 <GXRelationshipSelector TItem="GXKeyManagement" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)Active, "KeyManagements"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems"
                         Disabled="@Disabled">

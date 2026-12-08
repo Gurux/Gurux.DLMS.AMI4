@@ -34,7 +34,7 @@
 
 @if (_draft != null && _context != null)
 {
-    <GXDialog Title="@Properties.Resources.Edit" Save="false" ManageFocus="true"
+    <GXDeferredDialog Title="@Properties.Resources.Edit" Save="false" ManageFocus="true"
               OkButtonTitle="@Properties.Resources.Save" CancelButtonTitle="@Properties.Resources.Cancel"
               OnOk="SaveAsync" OnCancel="OnCancel">
         <CascadingValue Value="_context" IsFixed="true">
@@ -130,7 +130,7 @@
                 <p class="text-danger" role="alert">@_enumError</p>
             }
         </CascadingValue>
-    </GXDialog>
+    </GXDeferredDialog>
 }
 
 @code {

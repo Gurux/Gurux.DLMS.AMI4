@@ -47,8 +47,10 @@
         {
             @foreach (var link in _menu.Links)
             {
+                var documentationUrl = GXModuleDocumentationNavigation.GetNavigationUrl(link.Url);
                 <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="@link.Url" Match="@GetPrefix(link.Url)">
+                    <NavLink class="nav-link" href="@(documentationUrl ?? link.Url)" Match="@GetPrefix(link.Url)"
+                             target="@(documentationUrl == null ? null : "_blank")" rel="@(documentationUrl == null ? null : "noopener noreferrer")">
                         @if (!string.IsNullOrEmpty(link.Icon))
                         {
                             <GXImage Id="@link.Icon"></GXImage>

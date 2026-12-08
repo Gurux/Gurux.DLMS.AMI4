@@ -45,6 +45,7 @@
 <GXHelpContext Topic="AgentsSelector" />
 
 <GXRelationshipSelector TItem="GXAgent" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)Active, "Agents"))"
                         SelectedItems="@(() => GetAgents())"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems"
                         Disabled="@Disabled" OwnerMutates="true" OnAdded="OnAdded" OnRemoved="Removed">

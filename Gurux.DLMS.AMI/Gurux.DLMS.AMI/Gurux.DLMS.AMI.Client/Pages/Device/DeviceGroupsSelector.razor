@@ -49,6 +49,7 @@
 <GXHelpContext Topic="DeviceGroupsSelector" />
 
 <GXRelationshipSelector TItem="GXDeviceGroup" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)UserGroupParent?.Active ?? (object?)DeviceParent?.Active ?? (object?)AgentGroupParent?.Active ?? (object?)ScheduleParent?.Active ?? (object?)GatewayParent?.Active, "DeviceGroups"))"
                         SelectedItems="@(() => GetDeviceGroups())"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems"
                         Disabled="@Disabled" OwnerMutates="true" OnAdded="OnAdded" OnRemoved="Removed">

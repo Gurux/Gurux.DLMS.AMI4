@@ -28,6 +28,7 @@
 *@
 
 @using Gurux.DLMS.AMI.Shared.DTOs.View
+@using Gurux.DLMS.AMI.Shared.DTOs.Enums
 @using Gurux.UI.Components.Enums
 @using Gurux.DLMS.AMI.Shared.DIs
 
@@ -116,7 +117,10 @@
         <GXTd Id="Name">@module.Id</GXTd>
         <GXTd Id="Version">@module.Version</GXTd>
         <GXTd Id="AvailableVersion">
-            <GXInputDropdown TValue="string" class="form-control" Value="@SelectedVersion(module.Id)" ValueChanged="@(value => SelectVersion(module.Id, value))" Items="@(new[] { "" }.Concat((_versions.GetValueOrDefault(module.Id) ?? []).Where(version => version.Installable).Select(version => version.Id.ToString())))" Formatter="@(value => CatalogVersionLabel(module.Id, value))" RememberValue="false" />
+            @if ((module.Status.GetValueOrDefault() & ModuleStatus.CustomBuild) == 0)
+            {
+                <GXInputDropdown TValue="string" class="form-control" Value="@SelectedVersion(module.Id)" ValueChanged="@(value => SelectVersion(module.Id, value))" Items="@(new[] { "" }.Concat((_versions.GetValueOrDefault(module.Id) ?? []).Where(version => version.Installable).Select(version => version.Id.ToString())))" Formatter="@(value => CatalogVersionLabel(module.Id, value))" RememberValue="false" />
+            }
         </GXTd>
         <GXTd Id="CreationTime">@module.CreationTime</GXTd>
         <GXTd Id="Updated">@module.Updated</GXTd>

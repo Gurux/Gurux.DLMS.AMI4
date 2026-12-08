@@ -32,19 +32,14 @@ namespace Gurux.DLMS.AMI.Client.Internal;
 /// <summary>User-specific menus stored by the client's resource service.</summary>
 public interface IAmiMenuStorage
 {
+    /// <summary>Loads the named menu filtered for the current user's access.</summary>
+    /// <param name="name">Stable menu name to retrieve.</param>
+    /// <returns>The authorized menu, or null when it is unavailable.</returns>
     Task<GXMenu?> GetMenuAsync(string name);
+    /// <summary>Reports a replacement menu snapshot or an immediate identity-related removal.</summary>
     event EventHandler<GXMenuChangedEventArgs>? MenuChanged;
-}
 
-/// <summary>A menu representation changed or was cleared after an identity change.</summary>
-public sealed class GXMenuChangedEventArgs : EventArgs
-{
-    public required string Name
-    {
-        get; init;
-    }
-    public GXMenu? Menu
-    {
-        get; init;
-    }
+    /// <summary>Defers ordinary menu refreshes while an editor is open, without deferring access checks or identity changes.</summary>
+    /// <returns>A scope that refreshes pending menus when the last editor closes, or null when deferral is unsupported.</returns>
+    IAsyncDisposable? DeferMenuUpdates() => null;
 }

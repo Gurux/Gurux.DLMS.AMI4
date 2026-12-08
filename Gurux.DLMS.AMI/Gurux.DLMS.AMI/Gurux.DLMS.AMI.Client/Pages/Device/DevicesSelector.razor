@@ -47,6 +47,7 @@
 <GXHelpContext Topic="DevicesSelector" />
 
 <GXRelationshipSelector TItem="GXDevice" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)DeviceGropParent?.Active ?? (object?)ScheduleParent?.Active ?? (object?)GatewayParent?.Active, "Devices"))"
                         SelectedItems="@(() => GetDevices() ?? [])"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems"
                         Disabled="@Disabled" OwnerMutates="true" OnAdded="OnAdded" OnRemoved="Removed">

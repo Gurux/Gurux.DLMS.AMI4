@@ -46,6 +46,7 @@
 <GXHelpContext Topic="UsersSelector" />
 
 <GXRelationshipSelector TItem="GXUser" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)Active, "Users"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems" Disabled="@Disabled">
     <ItemContent>

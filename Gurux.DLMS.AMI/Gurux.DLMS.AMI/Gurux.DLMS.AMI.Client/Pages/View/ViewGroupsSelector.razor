@@ -48,6 +48,7 @@
 <GXHelpContext Topic="ViewGroupsSelector" />
 
 <GXRelationshipSelector TItem="GXViewGroup" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)UserGroupParent?.Active ?? (object?)ViewParent?.Active, "ViewGroups"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems" Disabled="@Disabled">
     <ItemContent>

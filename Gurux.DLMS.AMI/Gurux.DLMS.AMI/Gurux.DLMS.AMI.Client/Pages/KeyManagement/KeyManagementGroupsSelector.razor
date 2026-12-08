@@ -48,6 +48,7 @@
 <GXHelpContext Topic="KeyManagementGroupsSelector" />
 
 <GXRelationshipSelector TItem="GXKeyManagementGroup" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)UserGroupParent?.Active ?? (object?)KeyManagementParent?.Active, "KeyManagementGroups"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems"
                         Disabled="@Disabled">

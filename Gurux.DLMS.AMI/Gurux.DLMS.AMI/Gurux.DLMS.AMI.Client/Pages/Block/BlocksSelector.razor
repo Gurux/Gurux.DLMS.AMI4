@@ -44,6 +44,7 @@
 <GXHelpContext Topic="BlocksSelector" />
 
 <GXRelationshipSelector TItem="GXBlock" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)Active, "Blocks"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems"
                         Disabled="@Disabled">

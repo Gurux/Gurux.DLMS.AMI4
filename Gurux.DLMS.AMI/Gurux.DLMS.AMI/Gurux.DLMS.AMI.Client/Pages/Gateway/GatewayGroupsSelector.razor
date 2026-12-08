@@ -46,6 +46,7 @@
 <GXHelpContext Topic="GatewayGroupsSelector" />
 
 <GXRelationshipSelector TItem="GXGatewayGroup" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)UserGroupParent?.Active ?? (object?)GatewayParent?.Active, "GatewayGroups"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems"
                         Disabled="@Disabled">

@@ -46,6 +46,13 @@ public static class GXEditContexts
         return _contexts.GetValue(model, static value => new EditContext(value));
     }
 
+    /// <summary>Identifies a relationship on an available editor model without creating form state during rendering.</summary>
+    /// <param name="model">The owning edit model, or null when the selector uses a containing form context.</param>
+    /// <param name="fieldName">The relationship member saved by the editor.</param>
+    /// <returns>The relationship field, or null when no explicit owner is available.</returns>
+    public static FieldIdentifier? RelationshipField(object? model, string fieldName) =>
+        model == null ? null : new FieldIdentifier(model, fieldName);
+
     /// <summary>Runs the validation API supported by the target framework and awaits asynchronous validators on .NET 11.</summary>
     /// <param name="context">The form context to validate.</param>
     /// <param name="cancellationToken">Cancels validation before it starts or while asynchronous validators run.</param>

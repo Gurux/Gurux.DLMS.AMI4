@@ -53,7 +53,7 @@
 <InstallableLanguages />
 @if (_active != null)
 {
-    <GXDialog OnCancel="Cancel"
+    <GXDeferredDialog OnCancel="Cancel"
             CancelButtonTitle="@Properties.Resources.Cancel"
             OkButtonTitle="@Properties.Resources.Ok"
             OnOk="Save">
@@ -88,7 +88,7 @@
                 </div>
             </div>
         </EditForm>
-    </GXDialog>
+    </GXDeferredDialog>
 }
 <AuthorizeView Roles=@GXRoles.Admin>
     <GXMenuControl RightCorner="true">

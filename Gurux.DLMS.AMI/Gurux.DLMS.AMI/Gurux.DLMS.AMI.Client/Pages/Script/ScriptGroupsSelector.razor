@@ -47,6 +47,7 @@
 <GXHelpContext Topic="ScriptGroupsSelector" />
 
 <GXRelationshipSelector TItem="GXScriptGroup" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)UserGroupParent?.Active ?? (object?)ScriptParent?.Active, "ScriptGroups"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems" Disabled="@Disabled">
     <ItemContent>

@@ -3314,4 +3314,6 @@
     <data name="DeviceGbtWindowSize" xml:space="preserve"><value>GBT Window size</value></data>
     <data name="DeviceUserId" xml:space="preserve"><value>User ID</value></data>
     <data name="Standard" xml:space="preserve"><value>Standard</value></data>
+  <data name="ChangeMeterPassword" xml:space="preserve"><value>Change meter password</value></data>
+  <data name="EditNotification" xml:space="preserve"><value>Edit notification</value></data>
 </root>

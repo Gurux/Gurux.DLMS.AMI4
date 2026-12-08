@@ -88,6 +88,11 @@ namespace Gurux.DLMS.AMI.Client
         private Task<AuthenticationState>? _menuAuthentication;
         private long _menuGeneration;
         private Task _menuPermissionReset = Task.CompletedTask;
+        /// <summary>Notification name used only for ordinary menu snapshot refreshes.</summary>
+        private const string MenuRefreshNotification = "RefreshMenus";
+        /// <summary>Coalesces ordinary menu refreshes while editors hold deferral scopes; authorization remains on the live notifier.</summary>
+        private readonly GXNotifierService _menuRefreshNotifier = new();
+        /// <inheritdoc />
         public event EventHandler<GXMenuChangedEventArgs>? MenuChanged;
         /// <summary>
         /// Constructor.
@@ -101,6 +106,7 @@ namespace Gurux.DLMS.AMI.Client
             _serviceProvider = serviceProvider;
             _cache = new GXResourceCache(_logger);
             _notifier = notifier;
+            _menuRefreshNotifier.OnAsync(this, MenuRefreshNotification, RefreshMenusAsync);
             _menuAuthenticationProvider = serviceProvider.GetService<AuthenticationStateProvider>();
             if (_menuAuthenticationProvider != null)
             {
@@ -110,6 +116,8 @@ namespace Gurux.DLMS.AMI.Client
             notifier.On<IEnumerable<GXTarget>>(this, nameof(IGXHubEvents.OnUpdate), InvalidateResources);
         }
 
+        /// <summary>Invalidates changed resources and immediately rechecks permission-bearing changes while deferring ordinary menu reloads when editing.</summary>
+        /// <param name="items">Resource notifications received from the application notifier.</param>
         private void InvalidateResources(IEnumerable<GXTarget> items)
         {
             bool appearance = false, text = false, menu = false, permissions = false, block = false, blockPermissions = false, view = false, viewPermissions = false;
@@ -192,10 +200,13 @@ namespace Gurux.DLMS.AMI.Client
                 _cache.Invalidate("menu");
                 if (permissions)
                 {
-                    ClearDisplayedMenus();
+                    // Revalidate access immediately, publishing only the final authorized snapshot.
+                    _ = RefreshMenusAsync();
                 }
-
-                _ = RefreshMenusAsync();
+                else
+                {
+                    _ = _menuRefreshNotifier.ChangedAsync(MenuRefreshNotification);
+                }
             }
             if (block || blockPermissions || permissions)
             {
@@ -322,6 +333,7 @@ namespace Gurux.DLMS.AMI.Client
             await _cache.InvalidateMenuPermissionsAsync(storage, http);
         }
 
+        /// <summary>Invalidates cached menu bodies and immediately removes displayed menus after an identity change.</summary>
         private void ClearDisplayedMenus()
         {
             string[] names;
@@ -338,6 +350,10 @@ namespace Gurux.DLMS.AMI.Client
                 MenuChanged?.Invoke(this, new GXMenuChangedEventArgs { Name = name });
             }
         }
+
+        /// <inheritdoc />
+        public IAsyncDisposable DeferMenuUpdates() =>
+            _menuRefreshNotifier.DeferUpdates(this, [MenuRefreshNotification], RefreshMenusAsync);
 
         private async Task RefreshMenusAsync()
         {
@@ -436,6 +452,7 @@ namespace Gurux.DLMS.AMI.Client
             }
 
             _notifier.RemoveListener(this);
+            _menuRefreshNotifier.Dispose();
         }
 
         /// <summary>

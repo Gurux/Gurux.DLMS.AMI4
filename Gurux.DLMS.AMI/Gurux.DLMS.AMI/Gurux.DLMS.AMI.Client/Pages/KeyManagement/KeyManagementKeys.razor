@@ -55,11 +55,11 @@
 @if (_showPasswordChange && KeyManagement?.Device is { } passwordDevice)
 {
     <AuthorizeView Policy="@GXKeyPermissions.Lifecycle" Context="passwordChanges">
-        <GXDialog Title="Change meter password" Save="false" ManageFocus="true"
+        <GXDeferredDialog Title="@Properties.Resources.ChangeMeterPassword" Save="false" ManageFocus="true"
                   OkButtonTitle="Change password on meter" CancelButtonTitle="@Properties.Resources.Cancel"
                   OnOk="ChangePasswordAsync" OnCancel="ClosePasswordChange">
             <PasswordChanges @ref="_passwordChanges" ManagementId="@KeyManagement.Id" DeviceId="@passwordDevice.Id" Changed="PasswordChangedAsync" />
-        </GXDialog>
+        </GXDeferredDialog>
     </AuthorizeView>
 }
 

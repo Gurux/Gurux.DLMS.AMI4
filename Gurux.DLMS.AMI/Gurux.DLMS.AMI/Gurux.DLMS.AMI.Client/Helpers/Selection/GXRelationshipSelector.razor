@@ -99,6 +99,12 @@
     /// <summary>Removes records when explicit owner mutation is enabled.</summary>
     [Parameter]
     public EventCallback<IEnumerable<TItem>> OnRemoved { get; set; }
+    /// <summary>Identifies the owning edit model and relationship whose changes enable the Save command.</summary>
+    [Parameter]
+    public FieldIdentifier? RelationshipField { get; set; }
+    /// <summary>Receives the containing form when a standalone collection has no explicit relationship owner.</summary>
+    [CascadingParameter]
+    private EditContext? FormContext { get; set; }
     /// <summary>Gets or sets the table page size, defaulting to the supported 20-row option and retaining dropdown changes.</summary>
     [Parameter]
     public int PageSize { get; set; } = 20;
@@ -117,6 +123,8 @@
     private bool _changing;
     /// <summary>Tracks the current page so query changes restart from the beginning.</summary>
     private int _currentPage;
+    /// <summary>Tracks the last observed selection so opening, paging and filtering do not mark the editor modified.</summary>
+    private HashSet<object> _observedKeys = [];
 
     /// <summary>Captures the initialized parent collection and loads the first page.</summary>
     /// <returns>A task completing when the first page has been loaded.</returns>
@@ -125,6 +133,7 @@
         _state?.Dispose();
         _state = new GXRelationshipSelection<TItem>(SelectedItems, ItemKey);
         _state.Initialize();
+        _observedKeys = SelectedItems().Select(ItemKey).ToHashSet();
         await RefreshDataAsync();
     }
 
@@ -136,6 +145,7 @@
         {
             return;
         }
+        NotifyRelationshipChanged();
         _currentPage = 0;
         await InvokeAsync(StateHasChanged);
         await _table.RefreshDataAsync(true);
@@ -211,8 +221,28 @@
         }
         finally
         {
+            NotifyRelationshipChanged();
             _changing = false;
             await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    /// <summary>Notifies the owning form only after the authoritative selection identities have changed.</summary>
+    private void NotifyRelationshipChanged()
+    {
+        var keys = SelectedItems().Select(ItemKey).ToHashSet();
+        if (_observedKeys.SetEquals(keys))
+        {
+            return;
+        }
+        _observedKeys = keys;
+        if (RelationshipField is { } field)
+        {
+            GXEditContexts.For(field.Model).NotifyFieldChanged(field);
+        }
+        else if (FormContext != null)
+        {
+            FormContext.NotifyFieldChanged(new FieldIdentifier(FormContext.Model, string.Empty));
         }
     }
 

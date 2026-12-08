@@ -37,4 +37,13 @@
   <data name="ModuleUpdateAlreadyPending" xml:space="preserve">
     <value>A module update is already pending or being applied. Wait for it to finish or cancel the pending update before starting another.</value>
   </data>
+  <data name="ModuleUpdateCustomDependency" xml:space="preserve">
+    <value>Required module '{0}' uses a custom build and cannot be updated automatically.</value>
+  </data>
+  <data name="ModuleUpdatePackageVersionMismatch" xml:space="preserve">
+    <value>The downloaded module package does not match the selected release.</value>
+  </data>
+  <data name="ModuleUpdateDisabledDependency" xml:space="preserve">
+    <value>Required module '{0}' is disabled. Enable it before updating installed modules.</value>
+  </data>
 </root>

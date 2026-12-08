@@ -45,7 +45,7 @@
     {
         var moduleView = GetModuleView(link);
         var componentType = moduleView == null ? ResolveComponentType(link) : null;
-        <GXTabPage Path="@(string.IsNullOrWhiteSpace(link.Url) ? link.Id.ToString() : link.Url)"
+        <GXTabPage @key="link.Id" Path="@(string.IsNullOrWhiteSpace(link.Url) ? link.Id.ToString() : link.Url)"
                  Text=@link.Name
                  Padge="@link.PadgeTitle"
                  PadgeCount="@ClientHelpers.GetBadgeCount(_updateStamps[link.Id], link.Padges)"

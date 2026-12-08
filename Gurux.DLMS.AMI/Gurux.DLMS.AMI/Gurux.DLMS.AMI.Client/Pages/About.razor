@@ -37,7 +37,7 @@
 @if (Visible)
 {
     @*OK button is hidden.*@
-    <GXDialog CancelButtonTitle="@Properties.Resources.Close"
+    <GXDeferredDialog CancelButtonTitle="@Properties.Resources.Close"
             OkButtonTitle=""
             OnCancel="Close"
             Title="@Properties.Resources.About">
@@ -59,7 +59,7 @@
         <img src="footer.png" style="position: absolute; bottom: 0px; left: 0px; height: 3px; width: 100%" />
         <img src="leaf.png" style="position: absolute; bottom: 0px; left: 0px " />
         <img src="factory.png" style="position: absolute; bottom: 0px; right: 0px " />
-    </GXDialog>
+    </GXDeferredDialog>
 }
 @code {
     [Parameter]

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="MissingExecutionId" xml:space="preserve"><value>The update check did not return an execution ID.</value></data>
+  <data name="DuplicateExecutionId" xml:space="preserve"><value>The update check returned an execution ID that is already being tracked.</value></data>
+  <data name="CheckCancelled" xml:space="preserve"><value>Update check cancelled.</value></data>
+  <data name="CheckFailed" xml:space="preserve"><value>Update check failed. See the server log for details.</value></data>
+</root>

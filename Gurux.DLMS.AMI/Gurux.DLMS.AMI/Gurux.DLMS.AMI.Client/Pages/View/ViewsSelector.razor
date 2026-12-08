@@ -45,6 +45,7 @@
 <GXHelpContext Topic="ViewsSelector" />
 
 <GXRelationshipSelector TItem="GXView" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)Active, "Views"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems" Disabled="@Disabled">
     <ItemContent>

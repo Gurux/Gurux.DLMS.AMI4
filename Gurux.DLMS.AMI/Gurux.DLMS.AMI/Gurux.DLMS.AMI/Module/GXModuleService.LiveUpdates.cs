@@ -210,6 +210,15 @@ internal sealed partial class GXModuleService
         }
     }
 
+    /// <summary>Enables new installations while preserving the explicit disabled choice of an installed predecessor.</summary>
+    /// <param name="previous">Deployment metadata captured before package selection.</param>
+    /// <returns>True for first installations and predecessors that were not explicitly disabled.</returns>
+    private static bool ShouldEnableUpdatedModule(GXModulePredecessor previous) =>
+        !GXModuleInstallPlanner.IsExplicitlyDisabled(new GXModule
+        {
+            Enabled = previous.Enabled, Status = previous.Status, FileName = previous.FileName
+        });
+
     /// <summary>Selects isolated replacement package directories and commits their metadata without changing deployment choices.</summary>
     /// <param name="batch">Durable journal containing predecessor deployment choices.</param>
     /// <param name="prepared">Inspected replacement packages indexed by module identity.</param>
@@ -232,7 +241,7 @@ internal sealed partial class GXModuleService
                 Name = candidate.Name, Description = candidate.Description, Icon = candidate.Icon,
                 Protocols = candidate.Protocols, Type = candidate.Type, Version = candidate.BinaryVersion,
                 ReleaseVersion = package.Version, Path = destination, FileName = candidate.FileName,
-                Enabled = package.Previous!.Enabled != false, Status = ModuleStatus.Installed | ModuleStatus.Installable
+                Enabled = ShouldEnableUpdatedModule(package.Previous!), Status = ModuleStatus.Installed | ModuleStatus.Installable
             };
             connection.Update(transaction, GXUpdateArgs.Update(current, item => new
             {

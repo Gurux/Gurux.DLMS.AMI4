@@ -51,7 +51,7 @@
 
 @if (_active?.Language != null)
 {
-    <GXDialog OnCancel="Cancel"
+    <GXDeferredDialog OnCancel="Cancel"
             CancelButtonTitle="@Properties.Resources.Cancel"
             OkButtonTitle="@Properties.Resources.Ok"
             OnOk="Save">
@@ -65,7 +65,7 @@
             <InputText id="description" @bind-Value="_active.Value" class="form-control" />
             <GXInputSwitch Text="@Properties.Resources.Preload" @bind-Value="_active.Preload" />
         </EditForm>
-    </GXDialog>
+    </GXDeferredDialog>
 }
 
 <GXViewTable ViewName="Config.Localization" ViewColumns="_viewColumnDefaults" ViewPolicies="@(new List<string> { GXLocalizationPolicies.View })" TItem="GXLocalizedResource" @ref="table"

@@ -50,7 +50,7 @@
 
 @if (Active != null)
 {
-    <GXDialog OnOk="OnSave" OnCancel="OnCancel">
+    <GXDeferredDialog OnOk="OnSave" OnCancel="OnCancel">
         <EditForm EditContext="@GXEditContexts.For(Active)">
             <DataAnnotationsValidator />
             <ValidationSummary />
@@ -132,7 +132,7 @@
                 </div>
             </div>
         </EditForm>
-    </GXDialog>
+    </GXDeferredDialog>
 }
 @code {
 

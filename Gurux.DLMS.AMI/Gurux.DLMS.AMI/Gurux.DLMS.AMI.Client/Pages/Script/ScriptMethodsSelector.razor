@@ -47,6 +47,7 @@
 <GXHelpContext Topic="ScriptMethodsSelector" />
 
 <GXRelationshipSelector TItem="GXScriptMethod" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)Active, "ScriptMethods"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems" Disabled="@Disabled">
     <ItemContent>

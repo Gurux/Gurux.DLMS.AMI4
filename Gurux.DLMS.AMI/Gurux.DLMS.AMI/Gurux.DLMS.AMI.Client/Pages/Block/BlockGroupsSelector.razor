@@ -47,6 +47,7 @@
 <GXHelpContext Topic="BlockGroupsSelector" />
 
 <GXRelationshipSelector TItem="GXBlockGroup" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)UserGroupParent?.Active ?? (object?)BlockParent?.Active, "BlockGroups"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems"
                         Disabled="@Disabled">

@@ -120,10 +120,10 @@
 
 @if (_detailsId is Guid detailsId)
 {
-    <GXDialog Title="@Properties.Resources.SystemLogs" Save="false" ManageFocus="true"
+    <GXDeferredDialog Title="@Properties.Resources.SystemLogs" Save="false" ManageFocus="true"
               OkButtonTitle="" CancelButtonTitle="@Properties.Resources.Close" OnCancel="() => { _detailsId = null; }">
         <Gurux.DLMS.AMI.Client.Pages.Log.LogDetails Id="@detailsId" Source="system" Embedded="true" />
-    </GXDialog>
+    </GXDeferredDialog>
 }
 
 @code {

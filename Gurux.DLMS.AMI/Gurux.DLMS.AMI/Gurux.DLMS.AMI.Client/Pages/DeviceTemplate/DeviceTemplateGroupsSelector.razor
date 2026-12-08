@@ -47,6 +47,7 @@
 <GXHelpContext Topic="DeviceTemplateGroupsSelector" />
 
 <GXRelationshipSelector TItem="GXDeviceTemplateGroup" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)UserGroupParent?.Active ?? (object?)DeviceTemplateParent?.Active, "DeviceTemplateGroups"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems"
                         Disabled="@Disabled">

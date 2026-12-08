@@ -46,6 +46,7 @@
 <GXHelpContext Topic="WorkflowsSelector" />
 
 <GXRelationshipSelector TItem="GXWorkflow" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)ScriptParent?.Active ?? (object?)WorkflowGroupParent?.Active, "Workflows"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems" Disabled="@Disabled">
     <ItemContent>

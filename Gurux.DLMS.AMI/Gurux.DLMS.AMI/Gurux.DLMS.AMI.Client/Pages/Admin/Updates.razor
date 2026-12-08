@@ -134,6 +134,8 @@
 
     /// <summary>Subscribes to server notifications that refresh the displayed data.</summary>
     private IGXNotifier? _notifier;
+    /// <summary>Monitors accepted checks independently of this page and reports successful catalog completion.</summary>
+    private GXBackgroundTaskNotifications? _checks;
     /// <summary>Creates progress scopes that keep the page's commands synchronized with asynchronous operations.</summary>
     private IGXProgress? _progress;
     /// <summary>Publishes operation results and failures to the page's notification UI.</summary>
@@ -157,12 +159,17 @@
     /// <summary>Prevents overlapping requests while updating database is in progress.</summary>
     private bool _updatingDatabase;
 
+    /// <summary>Provides the requested page of pending database schema changes.</summary>
+    /// <param name="request">Requested range and page size.</param>
+    /// <returns>The requested changes and their total count.</returns>
     private ValueTask<ItemsProviderResult<GXConfigurationTableChange>> GetDatabaseChanges(GXItemsProviderRequest request)
     {
         var rows = request.Count > 0 ? _schemaChanges.Skip(request.StartIndex).Take(request.Count) : _schemaChanges;
         return new(new ItemsProviderResult<GXConfigurationTableChange>(rows.ToArray(), _schemaChanges.Count));
     }
 
+    /// <summary>Applies pending schema changes and displays any changes that still require an update.</summary>
+    /// <returns>A task that completes after the database update response has been processed.</returns>
     private async Task UpdateDatabaseAsync()
     {
         if (_disposed || _updatingDatabase || _loading || _checking || (_progress?.IsBusy == true))
@@ -202,25 +209,25 @@
     private bool _loading;
     /// <summary>Invalidates stale asynchronous results when a newer load or selection supersedes them.</summary>
     private int _requestVersion;
-    /// <summary>Prevents overlapping requests while checking is in progress.</summary>
+    /// <summary>Prevents duplicate submissions until the server acknowledges the queued check.</summary>
     private bool _checking;
     /// <summary>Records that the displayed data needs to be loaded again.</summary>
     private bool _reloadPending;
     /// <summary>Prevents late callbacks from updating a component after its subscriptions are released.</summary>
     private bool _disposed;
 
-    private string LastCheckedText => string.Format(Properties.Resources.LastChecked,
+    /// <summary>Formats the latest successful catalog check time for the current culture.</summary>
+    private string LastCheckedText => string.Format(System.Globalization.CultureInfo.CurrentCulture, Properties.Resources.LastChecked,
         ClientHelpers.GetLastChecked(_snapshot?.Checked));
 
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         _notifier = Services.GetService<IGXNotifier>();
         _progress = Services.GetService<IGXProgress>();
         _notificationService = Services.GetService<IGXNotificationService>();
-        if (_notifier == null)
-        {
-            return;
-        }
+        _checks = Services.GetRequiredService<GXBackgroundTaskNotifications>();
+        _checks.UpdateCheckCompleted += OnUpdateCheckCompleted;
 
         _notifier?.On<IEnumerable<GXTarget>>(this, nameof(IGXHubEvents.OnUpdate), items =>
         {
@@ -238,6 +245,7 @@
         });
     }
 
+    /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
@@ -250,7 +258,23 @@
         }
     }
 
-    /// <summary>Reloads the update snapshot, or defers the reload until the active check finishes.</summary>
+    /// <summary>Schedules a renderer-owned refresh after service-monitored discovery succeeds.</summary>
+    private void OnUpdateCheckCompleted()
+    {
+        if (!_disposed)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await RefreshAfterCronAsync();
+                if (!_disposed)
+                {
+                    StateHasChanged();
+                }
+            });
+        }
+    }
+
+    /// <summary>Reloads the update snapshot, or defers the reload until the active submission finishes.</summary>
     /// <returns>A task that completes after the snapshot refresh is handled.</returns>
     private async Task RefreshAfterCronAsync()
     {
@@ -266,6 +290,8 @@
         await LoadSnapshotAsync();
     }
 
+    /// <summary>Retrieves schema changes and the latest authorized update inventory without applying updates.</summary>
+    /// <returns>A task that completes after the latest snapshot request is processed.</returns>
     private async Task LoadSnapshotAsync()
     {
         if (_disposed)
@@ -341,8 +367,8 @@
         }
     }
 
-    /// <summary>Checks for updates and applies any snapshot refresh deferred during the check.</summary>
-    /// <returns>A task that completes when the manual update check finishes.</returns>
+    /// <summary>Queues full catalog discovery and releases page progress after acknowledgement, like a device read.</summary>
+    /// <returns>A task that completes after submission; application-owned notifications track the accepted execution.</returns>
     private async Task CheckManuallyAsync()
     {
         if (_disposed || _checking || _updatingDatabase)
@@ -350,60 +376,15 @@
             return;
         }
         _checking = true;
-        var previousCheck = _snapshot?.Checked;
-        var requestVersion = ++_requestVersion;
         using var progress = _progress?.ProgressStart(Properties.Resources.CheckingUpdates);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, (progress?.CancellationToken ?? CancellationToken.None));
         _notificationService?.RemoveByKey(CheckErrorKey);
         try
         {
-            using var response = await Http.PostAsJsonAsync("api/Update/Check", new { }, cancellation.Token);
-            response.EnsureSuccessStatusCode();
-            var snapshot = await response.Content.ReadFromJsonAsync<GXAvailableUpdatesResponse>(cancellationToken: cancellation.Token);
-            if (snapshot?.RunId is Guid runId && runId != Guid.Empty)
-            {
-                // The check endpoint queues work and returns the previous snapshot.
-                // Poll the execution so completion also works without a hub connection.
-                while (true)
-                {
-                    var status = await Http.GetFromJsonAsync<GXBackgroundTaskStatus>($"api/BackgroundTask/Status/{runId:D}", cancellation.Token);
-                    if (status == null || status.RunId != runId || status.TaskId != "update")
-                    {
-                        throw new InvalidOperationException(Properties.Resources.UpdateInformationUnavailable);
-                    }
-                    if (status.State == BackgroundTaskState.Succeeded)
-                    {
-                        break;
-                    }
-                    if (status.State is BackgroundTaskState.Failed or BackgroundTaskState.Cancelled)
-                    {
-                        throw new InvalidOperationException(status.Error ?? Properties.Resources.UpdateInformationUnavailable);
-                    }
-                    await Task.Delay(TimeSpan.FromSeconds(1), cancellation.Token);
-                }
-                snapshot = await Http.GetFromJsonAsync<GXAvailableUpdatesResponse>("api/Update/List", cancellation.Token);
-            }
-            if (!_disposed && requestVersion == _requestVersion)
-            {
-                if (snapshot?.Checked == null || (previousCheck.HasValue && snapshot.Checked <= previousCheck))
-                {
-                    throw new InvalidOperationException(Properties.Resources.UpdateInformationUnavailable);
-                }
-                // The first snapshot must not recreate deployment controls after a release is selected.
-                // Subsequent catalog checks still refresh the deployment component.
-                if (_snapshot != null && _snapshot.Checked != snapshot.Checked)
-                {
-                    ++_deploymentRefreshVersion;
-                }
-                _snapshot = snapshot;
-            }
+            await Services.GetRequiredService<GXBackgroundTaskNotifications>().CheckUpdatesAsync(cancellation.Token);
         }
-        catch (OperationCanceledException)when (cancellation.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            if (!_disposed)
-            {
-                _notificationService?.Add(new GXNotificationItem(NotificationLevel.Warning, Properties.Resources.UpdateInformationUnavailable, CheckErrorKey));
-            }
         }
         catch (AccessTokenNotAvailableException exception)
         {
@@ -423,7 +404,6 @@
         {
             if (!_disposed)
             {
-                _loading = false;
                 _checking = false;
                 if (_reloadPending)
                 {
@@ -434,6 +414,7 @@
         }
     }
 
+    /// <inheritdoc />
     public void Dispose()
     {
         if (_disposed)
@@ -441,6 +422,10 @@
             return;
         }
         _disposed = true;
+        if (_checks != null)
+        {
+            _checks.UpdateCheckCompleted -= OnUpdateCheckCompleted;
+        }
         _notifier?.RemoveListener(this);
         _lifetime.Cancel();
         _lifetime.Dispose();

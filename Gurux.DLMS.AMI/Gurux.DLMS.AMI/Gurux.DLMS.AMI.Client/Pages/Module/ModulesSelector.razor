@@ -49,10 +49,13 @@
 <GXHelpContext Topic="ModulesSelector" />
 
 <GXRelationshipSelector TItem="GXModule" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)ModuleGroup ?? (object?)ScheduleParent?.Active, "Modules"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems" Disabled="@Disabled">
     <ItemContent>
-        @if (_selectedItems.Any(item => item.Id == context.Id))
+        @if (_selectedItems.Any(item => item.Id == context.Id) &&
+            (ScheduleParent == null || Loader.AddIns.Any(module => module.Id == context.Id &&
+                module.Views.Any(view => view.Area == AmiViewArea.ScheduleSettings && view.Key == null))))
         {
             <GXLinkButton TItem="GXModule" OnClick="Show" Target="@context" Text="@context.Id" />
         }
@@ -217,7 +220,7 @@
                 {
                     await Loader.RefreshAsync(request.CancellationToken);
                 }
-                allowed = Loader.AddIns.Where(module => module.Views.Any(view => view.Area == AmiViewArea.ScheduleSettings))
+                allowed = Loader.AddIns.Where(module => module.CanSchedule)
                     .Select(module => module.Id).ToArray();
                 if (allowed.Length == 0)
                 {

@@ -150,10 +150,10 @@ else if (_canView)
 </GXViewTable>
 @if (_editingNotificationId is Guid editingId)
 {
-    <GXDialog Title="@(Properties.Resources.Edit + " " + Properties.Resources.Notification)" Save="false" ManageFocus="true" Resizable="true"
+    <GXDeferredDialog Title="@Properties.Resources.EditNotification" Save="false" ManageFocus="true" Resizable="true"
               OkButtonTitle="" CancelButtonTitle="" OnCancel="CloseEditor">
         <Notification @key="editingId" Id="editingId" Action="Edit" Embedded="true" Saved="NotificationSaved" Cancelled="CloseEditor" />
-    </GXDialog>
+    </GXDeferredDialog>
 }
 }
 

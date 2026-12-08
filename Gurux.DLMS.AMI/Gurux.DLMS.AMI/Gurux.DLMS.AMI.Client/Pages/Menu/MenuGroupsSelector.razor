@@ -47,6 +47,7 @@
 <GXHelpContext Topic="MenuGroupsSelector" />
 
 <GXRelationshipSelector TItem="GXMenuGroup" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)UserGroupParent?.Active ?? (object?)MenuParent?.Active, "MenuGroups"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems"
                         Disabled="@Disabled">

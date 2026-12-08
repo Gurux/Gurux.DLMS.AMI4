@@ -358,6 +358,8 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
                 assets)
             {
                 Enabled = start,
+                Icon = module.Icon,
+                CanSchedule = module.CanSchedule,
                 Dependencies = dependencies,
                 CompatibilityVersion = GXModuleDependencyValidator.ReadCompatibilityVersion(module.GetType().Assembly)
             };

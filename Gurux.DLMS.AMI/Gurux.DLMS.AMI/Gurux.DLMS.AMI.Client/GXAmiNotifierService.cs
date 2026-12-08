@@ -49,7 +49,7 @@ namespace Gurux.DLMS.AMI.Client
     /// <summary>
     /// AMI SignalR notifications, user badge and toaster preferences, and navigation events.
     /// </summary>
-    public class GXAmiNotifierService : Gurux.UI.Components.GXNotifierService, IGXNotifier2, IAsyncDisposable
+    public partial class GXAmiNotifierService : Gurux.UI.Components.GXNotifierService, IGXNotifier2, IAsyncDisposable
     {
 
         /// <summary>Navigation source used to publish page lifecycle events when available.</summary>
@@ -95,6 +95,7 @@ namespace Gurux.DLMS.AMI.Client
             _services = services;
             ILoggerFactory lf = services.GetRequiredService<ILoggerFactory>();
             _logger = lf.CreateLogger(nameof(GXAmiNotifierService));
+            _dialogRefreshNotifier.OnAsync(this, DialogRefreshNotification, FlushDialogUpdatesAsync);
             _toasterService = services.GetService<IGXToasterService>();
             NavigationManager? navigationManager = services.GetService<NavigationManager>();
             if (navigationManager != null)
@@ -154,6 +155,7 @@ namespace Gurux.DLMS.AMI.Client
             _onProcessErrors = null;
             _onShowInformation = null;
             _onMaintenanceMode = null;
+            DisposeDialogUpdates();
             base.Dispose();
             // In-flight operations can still release their semaphores during scope shutdown.
             await StopAsync();

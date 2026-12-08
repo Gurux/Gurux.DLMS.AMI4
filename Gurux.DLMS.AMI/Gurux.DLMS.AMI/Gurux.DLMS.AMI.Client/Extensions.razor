@@ -31,6 +31,7 @@
 @page "/extensions"
 @using Gurux.DLMS.AMI.Module
 @using Gurux.DLMS.AMI.Module.Enums
+@using Gurux.DLMS.AMI.Client.Pages.Module
 @using Gurux.UI.Components.Enums
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Components.WebAssembly.Authentication
@@ -46,10 +47,12 @@
     <h1>@Properties.Resources.Extensions</h1>
 }
 
+<div class="module-table">
 <GXTable TItem="GXModule" @ref="table" Active="Active" ActiveChanged="OpenModule"
          Context="module" ItemsProvider="GetItems" SelectionMode="SelectionMode.Single"
          Filter="Filter" ShowRemoved="false" ShowAllUsers="false" OnSearch="Updated">
     <FilterContent>
+        <th class="module-icon-column"></th>
         <th>
             <input class="form-control" type="text" placeholder="@Properties.Resources.FilterByName"
                    @onchange="@(e => _nameFilter = Convert.ToString(e.Value))" />
@@ -57,14 +60,28 @@
         <th></th>
     </FilterContent>
     <HeaderContent>
+        <GXTh Target="@module" class="module-icon-column"></GXTh>
         <GXTh Name="Name" Target="@module">@Properties.Resources.Name</GXTh>
         <GXTh Name="Version" Target="@module">@Properties.Resources.Version</GXTh>
     </HeaderContent>
     <ItemContent>
-        <GXTd Link="@GetLink(module.Id)">@module.Name</GXTd>
+        <GXTd class="module-icon-column">
+            <span class="module-list-icon"><ModuleStateIcon Module="@module" /></span>
+        </GXTd>
+        <GXTd Link="@(GetDocumentationLink(module.Id) == null ? GetLink(module.Id) : null)">
+            @if (GetDocumentationLink(module.Id) is string documentationUrl)
+            {
+                <ModuleDocumentationLink Url="@documentationUrl" Title="@module.Name" />
+            }
+            else
+            {
+                @module.Name
+            }
+        </GXTd>
         <GXTd>@module.Version</GXTd>
     </ItemContent>
 </GXTable>
+</div>
 
 @code {
     [Parameter] public Gurux.DLMS.AMI.Client.Pages.Module.ModuleManage? Parent { get; set; }
@@ -136,6 +153,9 @@
         catch (Exception error) { ReportError(error); }
     }
 
+    /// <summary>Projects authorized active extensions, including their module icons, into a filtered and sorted table page.</summary>
+    /// <param name="request">Table paging, filtering, sorting and cancellation settings.</param>
+    /// <returns>The requested extension rows and the total matching count.</returns>
     private async ValueTask<ItemsProviderResult<GXModule>> GetItems(GXItemsProviderRequest request)
     {
         var current = Interlocked.Increment(ref _generation);
@@ -155,13 +175,23 @@
                 var page = manifest.Pages.FirstOrDefault(p => p.Navigation && !string.IsNullOrWhiteSpace(p.Route));
                 var view = manifest.Views.FirstOrDefault(v => v.Area == AmiViewArea.Extension && v.Key == null);
                 var moduleId = Uri.EscapeDataString(manifest.Id);
-                string? link = page != null ? "/addin/" + moduleId + "/" + Uri.EscapeDataString(page.Route) : null;
-                if (link == null && view != null) { link = "/Extension/" + moduleId; }
+                string? link = view == null ? null : GXModuleDocumentationNavigation.GetModuleUrl(manifest.Id);
+                link ??= page != null ? "/addin/" + moduleId + "/" + Uri.EscapeDataString(page.Route) : null;
+                if (link == null && view != null) { link = "/addin/" + moduleId; }
                 page ??= manifest.Pages.FirstOrDefault(p => !string.IsNullOrWhiteSpace(p.Route));
                 if (link == null && page != null) { link = "/addin/" + moduleId + "/" + Uri.EscapeDataString(page.Route); }
                 if (link == null) { continue; }
                 nextLinks[manifest.Id] = link;
-                available.Add(new GXModule { Id = manifest.Id, Name = string.IsNullOrWhiteSpace(manifest.Name) ? manifest.Id : manifest.Name, Version = manifest.Version, Enabled = true });
+                available.Add(new GXModule
+                {
+                    Id = manifest.Id,
+                    Name = string.IsNullOrWhiteSpace(manifest.Name) ? manifest.Id : manifest.Name,
+                    Version = manifest.Version,
+                    Icon = manifest.Icon,
+                    Status = Gurux.DLMS.AMI.Shared.DTOs.Enums.ModuleStatus.Installed,
+                    RuntimeState = (byte)manifest.State,
+                    Enabled = true
+                });
             }
             _links = nextLinks;
             _notifications?.RemoveByKey("Extensions.Load");
@@ -188,11 +218,29 @@
         }
     }
 
+    /// <summary>Returns the route selected from the current user's authorized runtime descriptors.</summary>
+    /// <param name="id">Module identity displayed in the loaded table.</param>
+    /// <returns>The authorized extension route, or null if the current list does not contain it.</returns>
     private string? GetLink(string id) => _links.GetValueOrDefault(id);
+
+    /// <summary>Identifies documentation links selected from an authorized extension view.</summary>
+    /// <param name="id">Module identity displayed in the loaded table.</param>
+    /// <returns>The direct documentation route when selected for the module, otherwise null.</returns>
+    private string? GetDocumentationLink(string id)
+    {
+        var url = GXModuleDocumentationNavigation.GetModuleUrl(id);
+        return url != null && GetLink(id) == url ? url : null;
+    }
+
+    /// <summary>Opens ordinary module views in AMI while documentation anchors handle their own new browser tabs.</summary>
+    /// <param name="module">Selected module, or null when the table selection is cleared.</param>
     private void OpenModule(GXModule? module)
     {
         Active = module;
-        if (module != null && GetLink(module.Id) is string link) { NavigationManager.NavigateTo(link); }
+        if (module != null && GetDocumentationLink(module.Id) == null && GetLink(module.Id) is string link)
+        {
+            NavigationManager.NavigateTo(link);
+        }
     }
     private void ReportError(Exception error) => _notifications?.ReportError(error, "Extensions.Load");
 

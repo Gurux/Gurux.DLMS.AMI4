@@ -59,6 +59,12 @@
 <GXHelpContext Topic="UserGroupsSelector" />
 
 <GXRelationshipSelector TItem="GXUserGroup" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField(
+                            (object?)ScheduleGroupParent?.Active ?? (object?)DeviceTemplateParent?.Active ?? (object?)DeviceGroupParent?.Active ??
+                            (object?)AgentGroupParent?.Active ?? (object?)ModuleGroupParent?.Active ?? (object?)WorkflowGroupParent?.Active ??
+                            (object?)TriggerGroupParent?.Active ?? (object?)BlockGroupParent?.Active ?? (object?)ComponentViewGroupParent?.Active ??
+                            (object?)ViewGroupParent?.Active ?? (object?)ScriptGroupParent?.Active ?? (object?)UserParent?.Active ??
+                            (object?)KeyManagementParent?.Active ?? (object?)GatewayGroupParent?.Active ?? (object?)MenuGroupParent?.Active, "UserGroups"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems" Disabled="@Disabled">
     <ItemContent>

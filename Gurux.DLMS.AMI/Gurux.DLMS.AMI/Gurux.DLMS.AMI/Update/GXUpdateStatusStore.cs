@@ -139,7 +139,7 @@ public sealed class GXUpdateStatusStore(IGXDatabase database, CatalogUpdaterOpti
     /// <returns>The original supported absolute URL, or null when it is invalid or unsupported.</returns>
     static string? SafeUrl(string? value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) && GXCatalogUpdateService.IsSupportedUri(uri) ? value : null;
 
-    /// <summary>Loads installed or custom-built modules, returning an empty list before the module table exists.</summary>
+    /// <summary>Loads only modules carrying the installed status flag, returning an empty list before the module table exists.</summary>
     /// <param name="db">The open database connection used to read or persist update state.</param>
     /// <param name="token">Cancels the database or remote operation.</param>
     /// <returns>A task containing installed modules ordered by their display name or identifier.</returns>
@@ -159,7 +159,7 @@ public sealed class GXUpdateStatusStore(IGXDatabase database, CatalogUpdaterOpti
                         m.ReleaseVersion,
                         m.Status
                     }), token);
-        return [.. modules.Where(m => (m.Status.GetValueOrDefault() & (ModuleStatus.Installed | ModuleStatus.CustomBuild)) != 0).OrderBy(m => m.Name ?? m.Id, StringComparer.OrdinalIgnoreCase)];
+        return [.. modules.Where(m => (m.Status.GetValueOrDefault() & ModuleStatus.Installed) != 0).OrderBy(m => m.Name ?? m.Id, StringComparer.OrdinalIgnoreCase)];
     }
 
     /// <summary>Combines an installed module with cached catalog metadata to produce its current update status.</summary>

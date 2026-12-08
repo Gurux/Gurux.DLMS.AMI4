@@ -132,10 +132,10 @@
 
 @if (_detailsId is Guid detailsId)
 {
-    <GXDialog Title="@Properties.Resources.Task" Save="false" ManageFocus="true"
+    <GXDeferredDialog Title="@Properties.Resources.Task" Save="false" ManageFocus="true"
               OkButtonTitle="" CancelButtonTitle="@Properties.Resources.Close" OnCancel="() => { _detailsId = null; }">
         <TaskDetails Id="@detailsId" />
-    </GXDialog>
+    </GXDeferredDialog>
 }
 
 @code {

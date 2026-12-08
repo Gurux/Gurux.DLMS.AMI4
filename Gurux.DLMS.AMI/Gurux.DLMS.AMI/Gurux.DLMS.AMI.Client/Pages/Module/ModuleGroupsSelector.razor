@@ -49,6 +49,7 @@
 @if (_interactive)
 {
 <GXRelationshipSelector TItem="GXModuleGroup" @ref="_selectionContainer"
+                        RelationshipField="@(GXEditContexts.RelationshipField((object?)UserGroupParent?.Active ?? (object?)ModuleParent?.Active, "ModuleGroups"))"
                         SelectedItems="@(() => _selectedItems)"
                         ItemKey="@(item => item.Id!)" ItemsProvider="GetItems" Disabled="@Disabled">
     <ItemContent>

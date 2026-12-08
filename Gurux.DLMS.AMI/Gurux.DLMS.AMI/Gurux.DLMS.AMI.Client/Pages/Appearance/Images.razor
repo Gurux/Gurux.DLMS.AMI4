@@ -49,13 +49,13 @@
 
 @if (_active != null)
 {
-    <GXDialog OnCancel="Cancel"
+    <GXDeferredDialog OnCancel="Cancel"
             CancelButtonTitle="@Properties.Resources.Cancel"
             OkButtonTitle="@Properties.Resources.Ok"
             OnOk="Save">
         <ImageEditor Action="@CrudAction.Update" Active="@_active"
                      IconPacks="@IconPacks"></ImageEditor>
-    </GXDialog>
+    </GXDeferredDialog>
 }
 <GXMenuControl RightCorner="true">
     <ChildContent>

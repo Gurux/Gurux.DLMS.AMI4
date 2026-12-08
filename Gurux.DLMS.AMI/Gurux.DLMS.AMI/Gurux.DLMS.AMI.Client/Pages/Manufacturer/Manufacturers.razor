@@ -69,8 +69,8 @@
         <div class="row">
             <div style="width:100%">
                 <div class="form-group">
-                    <label>@string.Format(Properties.Resources.LastChecked, ClientHelpers.GetLastChecked(_settings.Checked))</label>
-                    <button type="button" class="btn btn-link" @onclick="@OnCheck">(@Properties.Resources.CheckManually)</button>
+                    <label>@string.Format(CultureInfo.CurrentCulture, Properties.Resources.LastChecked, ClientHelpers.GetLastChecked(_settings.Checked))</label>
+                    <button type="button" class="btn btn-link" disabled="@_checking" @onclick="@OnCheck">(@Properties.Resources.CheckManually)</button>
                 </div>
             </div>
         </div>
@@ -139,6 +139,15 @@
     /// <summary>Publishes operation results and failures to the page's notification UI.</summary>
     private IGXNotificationService? _notificationService;
 
+    /// <summary>Tracks accepted discovery independently of the page's lifetime.</summary>
+    private GXBackgroundTaskNotifications? _checks;
+    /// <summary>Prevents duplicate submissions until the queue acknowledgement arrives.</summary>
+    private bool _checking;
+    /// <summary>Prevents late completion callbacks from updating a disposed page.</summary>
+    private bool _disposed;
+    /// <summary>Cancels page-owned submissions and configuration reads when navigating away.</summary>
+    private readonly CancellationTokenSource _lifetime = new();
+
     /// <summary>
     /// Parent component.
     /// </summary>
@@ -178,6 +187,7 @@
     /// <summary>
     /// Update table.
     /// </summary>
+    /// <returns>A task that completes after the manufacturer table has refreshed.</returns>
     protected async Task Updated()
     {
         try
@@ -197,6 +207,9 @@
     /// <summary>
     /// Checkbox is disabled if all templates are already installed.
     /// </summary>
+    /// <param name="value">Manufacturer whose template installation states are inspected.</param>
+    /// <param name="disabled">True if all templates are installed and selection cannot be changed.</param>
+    /// <param name="check">True if all templates are installed.</param>
     public void OnCheckboxDisabled(GXManufacturer value, out bool disabled, out bool check)
     {
         disabled = true;
@@ -226,15 +239,14 @@
         }
     }
 
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         _notifier = Services.GetService<IGXNotifier>();
         _progress = Services.GetService<IGXProgress>();
         _notificationService = Services.GetService<IGXNotificationService>();
-        if (_notifier == null)
-        {
-            return;
-        }
+        _checks = Services.GetRequiredService<GXBackgroundTaskNotifications>();
+        _checks.ManufacturerCheckCompleted += OnManufacturerCheckCompleted;
 
         try
         {
@@ -283,6 +295,9 @@
         }
     }
 
+    /// <summary>Loads manufacturer templates matching the current table filters and page.</summary>
+    /// <param name="request">Requested range, sorting and cancellation token.</param>
+    /// <returns>The matching manufacturer rows and their total count.</returns>
     private async ValueTask<ItemsProviderResult<GXManufacturer>> GetItems(GXItemsProviderRequest request)
     {
         //Don't clear status or error is lost.
@@ -351,6 +366,7 @@
     /// <summary>
     /// Install selected manufacturers.
     /// </summary>
+    /// <returns>A task that completes after confirmation and the installation request.</returns>
     private async Task OnInstall()
     {
         try
@@ -381,6 +397,8 @@
     /// <summary>
     /// Install the selected manufacturers.
     /// </summary>
+    /// <param name="args">Confirmation result authorizing installation of the selected templates.</param>
+    /// <returns>A task that completes after installation has been submitted.</returns>
     public async Task OnInstallConfirmation(AmiConfirmationResult args)
     {
         try
@@ -410,28 +428,99 @@
         }
     }
 
-    /// <summary>
-    /// Check manufacturers manually.
-    /// </summary>
+    /// <summary>Queues template discovery and releases page progress after acknowledgement, like a device read.</summary>
+    /// <returns>A task that completes after submission; global notifications track the accepted execution.</returns>
     public async Task OnCheck()
     {
+        if (_disposed || _checking)
+        {
+            return;
+        }
+        _checking = true;
         using var progressScope4 = _progress?.ProgressStart(GXProgress.CheckingManufacturers);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            _lifetime.Token, progressScope4?.CancellationToken ?? CancellationToken.None);
         _notificationService?.RemoveByKey("update.manufacturers");
         try
         {
             await Services.GetRequiredService<GXBackgroundTaskNotifications>()
-                .CheckManufacturersAsync(progressScope4?.CancellationToken ?? CancellationToken.None);
+                .CheckManufacturersAsync(cancellation.Token);
         }
         catch (AccessTokenNotAvailableException error) { error.Redirect(); }
-        catch (OperationCanceledException) when (progressScope4?.CancellationToken.IsCancellationRequested == true) { }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex)
         {
             _notificationService?.ReportError(ex, "update.manufacturers");
         }
+        finally
+        {
+            _checking = false;
+        }
     }
 
+    /// <summary>Dispatches successful discovery refreshes onto the renderer's synchronization context.</summary>
+    private void OnManufacturerCheckCompleted()
+    {
+        if (!_disposed)
+        {
+            _ = InvokeAsync(RefreshAfterCheckAsync);
+        }
+    }
+
+    /// <summary>Reloads persisted check time and template rows after successful background discovery.</summary>
+    /// <returns>A task that completes after authorized configuration and list refreshes.</returns>
+    private async Task RefreshAfterCheckAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        try
+        {
+            var active = Parent?.Parent?.Active;
+            if (active != null)
+            {
+                var response = await Http.GetAsJsonAsync<GetConfigurationResponse>(
+                    "api/Configuration?id=" + active.Id, _lifetime.Token);
+                if (!_disposed && Parent?.Parent?.Active?.Id == active.Id &&
+                    response.Item?.Name == GXConfigurations.Manufacturer && !string.IsNullOrEmpty(response.Item.Settings))
+                {
+                    active.Settings = response.Item.Settings;
+                    _settings = JsonSerializer.Deserialize<ManufacturerSettings>(active.Settings);
+                }
+            }
+            if (!_disposed)
+            {
+                await Updated();
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
+        catch (Exception error)
+        {
+            if (!_disposed)
+            {
+                _notificationService?.ReportError(error, "update.manufacturers");
+            }
+        }
+    }
+
+    /// <inheritdoc />
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+        _disposed = true;
+        if (_checks != null)
+        {
+            _checks.ManufacturerCheckCompleted -= OnManufacturerCheckCompleted;
+        }
+        _lifetime.Cancel();
+        _lifetime.Dispose();
         _configurationRefresh.Dispose();
         if (table != null)
         {
