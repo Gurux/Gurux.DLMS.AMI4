@@ -55,8 +55,18 @@ public sealed class ModuleLoader : IDisposable
     private readonly Dictionary<(string Id, string Content), Assembly[]> _assemblies = [];
     private readonly Dictionary<(string Id, string Content, string Descriptor), Type> _components = [];
     // Browser assemblies cannot be unloaded. Retain hashes, never stale component references.
+    /// <summary>Maps loaded assembly identities to their content hashes without retaining unloaded component references.</summary>
+#if NET11_0_OR_GREATER
+    private readonly Dictionary<string, string> _loadedIdentities = [with(StringComparer.OrdinalIgnoreCase)];
+#else
     private readonly Dictionary<string, string> _loadedIdentities = new(StringComparer.OrdinalIgnoreCase);
+#endif
+    /// <summary>Maps failed module identities to the content version that must not be loaded again.</summary>
+#if NET11_0_OR_GREATER
+    private readonly Dictionary<string, string> _failedContent = [with(StringComparer.OrdinalIgnoreCase)];
+#else
     private readonly Dictionary<string, string> _failedContent = new(StringComparer.OrdinalIgnoreCase);
+#endif
     private long _generation;
 
     public ModuleLoader(HttpClient http, IGXNotifier2? notifier = null, IGXProgress? progress = null)
@@ -183,6 +193,11 @@ public sealed class ModuleLoader : IDisposable
     public Task<Type?> GetPageTypeAsync(string id, string route, CancellationToken cancellationToken = default)
         => GetTypeAsync(id, m => m.Pages.FirstOrDefault(p => p.Route.Equals(route, StringComparison.OrdinalIgnoreCase))?.Component, cancellationToken);
 
+    /// <summary>Loads a module component while reusing exact host dependency identities and rejecting changed module binaries.</summary>
+    /// <param name="id">Runtime module identity.</param>
+    /// <param name="select">Selects the requested component descriptor from its manifest.</param>
+    /// <param name="cancellationToken">Cancels manifest asset downloads and component resolution.</param>
+    /// <returns>The declared component type, or null when the active module has no matching descriptor.</returns>
     private async Task<Type?> GetTypeAsync(string id, Func<AmiModuleManifest, string?> select, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
@@ -210,7 +225,7 @@ public sealed class ModuleLoader : IDisposable
             var assemblyKey = (id, manifest.ContentId);
             if (!_assemblies.TryGetValue(assemblyKey, out var assemblies))
             {
-                var downloaded = new List<(byte[] Bytes, string Identity, string Hash)>();
+                var downloaded = new List<(byte[] Bytes, string Identity, string Hash, Assembly? HostAssembly)>();
                 foreach (var file in manifest.Assemblies)
                 {
                     var path = string.Join("/", file.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString));
@@ -230,13 +245,25 @@ public sealed class ModuleLoader : IDisposable
 
                     var identity = name.FullName!;
                     var hash = Convert.ToHexString(SHA256.HashData(bytes));
+                    // The client may already contain a trimmed copy of a dependency bundled with the module.
+                    // Reuse only an exact static client reference, and never treat the main module as a dependency.
+                    var hostAssembly = file != manifest.Assemblies[0] && !_loadedIdentities.ContainsKey(identity) &&
+                        typeof(ModuleLoader).Assembly.GetReferencedAssemblies().Any(reference =>
+                            string.Equals(reference.FullName, identity, StringComparison.OrdinalIgnoreCase))
+                        ? AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly =>
+                            string.Equals(assembly.FullName, identity, StringComparison.OrdinalIgnoreCase)) : null;
+                    if (hostAssembly != null)
+                    {
+                        downloaded.Add((bytes, identity, hash, hostAssembly));
+                        continue;
+                    }
                     if ((_loadedIdentities.TryGetValue(identity, out var previous) && previous != hash) ||
                         (!_loadedIdentities.ContainsKey(identity) && AppDomain.CurrentDomain.GetAssemblies().Any(a => a.FullName == identity)))
                     {
                         ReloadRequired = true;
                         throw new InvalidOperationException("This module assembly changed. Reload the page to load the current module version.");
                     }
-                    downloaded.Add((bytes, identity, hash));
+                    downloaded.Add((bytes, identity, hash, null));
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 if (generation != _generation)
@@ -246,6 +273,10 @@ public sealed class ModuleLoader : IDisposable
 
                 assemblies = [.. downloaded.Select(item =>
                                 {
+                                    if (item.HostAssembly != null)
+                                    {
+                                        return item.HostAssembly;
+                                    }
                                     if (_loadedIdentities.ContainsKey(item.Identity))
                                     {
                                         return AppDomain.CurrentDomain.GetAssemblies().First(a => a.FullName == item.Identity);

@@ -39,11 +39,15 @@ public partial class GXAmiNotifierService
     /// <summary>Internal notification used solely to release buffered UI invalidations.</summary>
     private const string DialogRefreshNotification = "DialogUiRefresh";
     /// <summary>Serializes subscription and pending UI-update bookkeeping.</summary>
-    private readonly object _dialogUpdatesSync = new();
+    private readonly Lock _dialogUpdatesSync = new();
     /// <summary>Uses the shared notifier's nested deferral behavior without delaying background or authorization subscribers.</summary>
     private readonly GXNotifierService _dialogRefreshNotifier = new();
     /// <summary>Tracks UI handlers and their pending payloads until the last open dialog closes.</summary>
+#if NET11_0_OR_GREATER
+    private readonly Dictionary<object, List<DialogSubscription>> _dialogSubscriptions = [with(ReferenceEqualityComparer.Instance)];
+#else
     private readonly Dictionary<object, List<DialogSubscription>> _dialogSubscriptions = new(ReferenceEqualityComparer.Instance);
+#endif
 
     /// <summary>Retains the original callback and all resource invalidations for one active UI subscription.</summary>
     /// <param name="handler">Callback registered by the page through the application notifier.</param>
@@ -167,18 +171,18 @@ public partial class GXAmiNotifierService
                 }
             }
         }
-        foreach (var item in pending)
+        foreach (var (handler, updates) in pending)
         {
             lock (_dialogUpdatesSync)
             {
-                if (_disposed || !item.Handler.Active)
+                if (_disposed || !handler.Active)
                 {
                     continue;
                 }
             }
             try
             {
-                item.Handler.Handler(item.Updates);
+                handler.Handler(updates);
             }
             catch (Exception error)
             {

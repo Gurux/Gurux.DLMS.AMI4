@@ -37,7 +37,7 @@ namespace Gurux.DLMS.AMI.Client.Helpers;
 public sealed class GXPolicyNameCache : IGXPolicyNameProvider, IDisposable
 {
     /// <summary>Protects the shared load operation and disposal state.</summary>
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
     /// <summary>Transport used to load policy names visible to the current user.</summary>
     private readonly HttpClient _http;
     /// <summary>Optional authentication source used to invalidate policy names when the session changes.</summary>
@@ -60,10 +60,7 @@ public sealed class GXPolicyNameCache : IGXPolicyNameProvider, IDisposable
         this._http = http;
         this._authentication = authentication;
         this._notifier = notifier;
-        if (authentication != null)
-        {
-            authentication.AuthenticationStateChanged += AuthenticationChanged;
-        }
+        authentication?.AuthenticationStateChanged += AuthenticationChanged;
         notifier?.On<IEnumerable<GXTarget>>(this, nameof(IGXHubEvents.OnUpdate), ResourcesChanged);
     }
 
@@ -105,7 +102,7 @@ public sealed class GXPolicyNameCache : IGXPolicyNameProvider, IDisposable
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (ReferenceEquals(_pending, request))
                 {
-                    return names.ToArray();
+                    return [.. names];
                 }
             }
             // An authentication or policy change superseded the response while it was loading.
@@ -153,10 +150,7 @@ public sealed class GXPolicyNameCache : IGXPolicyNameProvider, IDisposable
             _disposed = true;
             _pending = null;
         }
-        if (_authentication != null)
-        {
-            _authentication.AuthenticationStateChanged -= AuthenticationChanged;
-        }
+        _authentication?.AuthenticationStateChanged -= AuthenticationChanged;
         _notifier?.RemoveListener(this);
         _lifetime.Cancel();
         _lifetime.Dispose();

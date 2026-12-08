@@ -49,6 +49,8 @@ public sealed class PluginLoadContext : AssemblyLoadContext
     /// <summary>Assembly names that resolve through the shared load context.</summary>
     private static readonly HashSet<string> _shared = new(StringComparer.OrdinalIgnoreCase)
     {
+        typeof(Gurux.DLMS.GXDLMSClient).Assembly.GetName().Name!,
+        "System.Data.Odbc", "System.Data.SqlClient", "System.ServiceModel.Syndication",
         typeof(IGXAmiModule).Assembly.GetName().Name!, typeof(IGXAmiEmailSender).Assembly.GetName().Name!,
         typeof(Gurux.DLMS.AMI.Client.Shared.KeyManagement.IKeyService).Assembly.GetName().Name!,
         typeof(Gurux.DLMS.AMI.Shared.DTOs.KeyManagement.GXKeyManagement).Assembly.GetName().Name!,

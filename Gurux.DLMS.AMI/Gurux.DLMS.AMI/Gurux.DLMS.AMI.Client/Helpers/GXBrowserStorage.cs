@@ -36,8 +36,85 @@ namespace Gurux.DLMS.AMI.Client.Helpers;
 /// <param name="logger">Receives diagnostics when persistent browser storage is unavailable.</param>
 /// <param name="preferences">Stores non-resource user preferences.</param>
 public sealed class GXBrowserStorage(IJSRuntime js, ILogger<GXBrowserStorage> logger,
-    GXLocalStorage preferences) : IGXLocalStorage, IAsyncDisposable
+    GXLocalStorage preferences) : IGXLocalStorage, IGXResourceBatchStorage, IAsyncDisposable
 {
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, string?>> ReadValuesAsync(string group, IEnumerable<string> keys)
+    {
+        var values = new Dictionary<string, string?>();
+        var missing = new Dictionary<string, string>();
+        foreach (var key in keys.Distinct(StringComparer.Ordinal))
+        {
+            var fullKey = Key(group, key);
+            if (!IsResource(fullKey))
+            {
+                values[key] = await preferences.GetValueAsync(group, key);
+            }
+            else if (_memory.TryGetValue(fullKey, out var cached))
+            {
+                values[key] = cached.Value;
+            }
+            else if (_clearedGroups.Keys.Any(prefix => prefix.Length == 0 || fullKey.StartsWith(prefix + ":", StringComparison.Ordinal)))
+            {
+                values[key] = null;
+            }
+            else
+            {
+                missing[fullKey] = key;
+            }
+        }
+        if (missing.Count != 0)
+        {
+            Dictionary<string, string?> stored = [];
+            try
+            {
+                stored = await (await Module()).InvokeAsync<Dictionary<string, string?>>("getMany", (object)missing.Keys.ToArray());
+            }
+            catch (JSException ex)
+            {
+                logger.LogWarning(ex, "Cannot read persisted resource batch; resources will be retrieved from the server.");
+            }
+            foreach (var item in missing)
+            {
+                // A write or clear completed while the browser read was pending must take precedence.
+                values[item.Value] = _memory.TryGetValue(item.Key, out var current) ? current.Value
+                    : _clearedGroups.Keys.Any(prefix => prefix.Length == 0 || item.Key.StartsWith(prefix + ":", StringComparison.Ordinal))
+                        ? null : stored.GetValueOrDefault(item.Key);
+            }
+        }
+        return values;
+    }
+
+    /// <inheritdoc />
+    public async Task WriteValuesAsync(string group, IReadOnlyDictionary<string, string?> values)
+    {
+        var resources = new Dictionary<string, string?>();
+        foreach (var value in values)
+        {
+            var fullKey = Key(group, value.Key);
+            if (!IsResource(fullKey))
+            {
+                await preferences.SetValueAsync(group, value.Key, value.Value);
+            }
+            else
+            {
+                _memory[fullKey] = new(value.Value);
+                resources[fullKey] = value.Value;
+            }
+        }
+        if (resources.Count != 0)
+        {
+            try
+            {
+                await (await Module()).InvokeVoidAsync("setMany", resources);
+            }
+            catch (JSException ex)
+            {
+                logger.LogWarning(ex, "Resource batch persistence unavailable; resources remain in memory.");
+            }
+        }
+    }
+
     /// <summary>Retains a cached resource value, including an explicit removed value.</summary>
     /// <param name="Value">The resource text, or null when the resource was removed.</param>
     private sealed record Entry(string? Value);

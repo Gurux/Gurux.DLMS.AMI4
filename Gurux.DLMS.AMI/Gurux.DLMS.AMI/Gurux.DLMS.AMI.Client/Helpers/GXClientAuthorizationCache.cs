@@ -92,10 +92,7 @@ public sealed class GXClientAuthorizationCache : IGXAuthorizationRefreshSource, 
         this._notifier = notifier;
         _clock = timeProvider ?? TimeProvider.System;
         _timer = _clock.CreateTimer(_ => Expire(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        if (authentication != null)
-        {
-            authentication.AuthenticationStateChanged += AuthenticationChanged;
-        }
+        authentication?.AuthenticationStateChanged += AuthenticationChanged;
 
         notifier?.On<IEnumerable<GXTarget>>(this, nameof(IGXHubEvents.OnUpdate), ResourcesChanged);
     }
@@ -327,10 +324,7 @@ public sealed class GXClientAuthorizationCache : IGXAuthorizationRefreshSource, 
             _entries.Clear();
             _timer.Dispose();
         }
-        if (_authentication != null)
-        {
-            _authentication.AuthenticationStateChanged -= AuthenticationChanged;
-        }
+        _authentication?.AuthenticationStateChanged -= AuthenticationChanged;
 
         _notifier?.RemoveListener(this);
     }

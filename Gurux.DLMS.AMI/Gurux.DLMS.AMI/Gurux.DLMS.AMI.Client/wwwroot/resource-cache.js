@@ -96,6 +96,29 @@ export function set(key, value) {
     });
 }
 
+export function getMany(keys) {
+    return transaction("readonly", (store, done) => {
+        const values = Object.create(null);
+        for (const key of keys) {
+            const request = store.get(key);
+            request.onsuccess = () => { values[key] = request.result ?? null; };
+        }
+        done(values);
+    });
+}
+
+export function setMany(values) {
+    return transaction("readwrite", store => {
+        for (const [key, value] of Object.entries(values)) {
+            if (value === null) {
+                store.delete(key);
+            } else {
+                store.put(value, key);
+            }
+        }
+    });
+}
+
 export function clear(group) {
     return transaction("readwrite", store => {
         if (group) {

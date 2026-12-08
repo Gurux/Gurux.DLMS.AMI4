@@ -140,14 +140,18 @@ internal sealed class GXResourceCache(ILogger logger)
                 group.Version = version;
             }
 
-            foreach (var key in keys.Distinct(StringComparer.Ordinal))
+            var requested = keys.Distinct(StringComparer.Ordinal).ToArray();
+            var prefix = (group.Version?.ToString("O", CultureInfo.InvariantCulture) ?? "unverified") + ":";
+            var savedValues = await ReadValuesAsync(storage, groupKey,
+                requested.Select(key => prefix + key).Where(key => !group.Values.ContainsKey(key)).ToArray());
+            foreach (var key in requested)
             {
-                var valueKey = (group.Version?.ToString("O", CultureInfo.InvariantCulture) ?? "unverified") + ":" + key;
+                var valueKey = prefix + key;
                 if (group.Values.TryGetValue(valueKey, out var cached))
                 {
                     values[key] = cached;
                 }
-                else if (await ReadAsync(storage, groupKey, valueKey) is string saved)
+                else if (savedValues.GetValueOrDefault(valueKey) is string saved)
                 {
                     values[key] = saved;
                     group.Values[valueKey] = saved;
@@ -222,7 +226,7 @@ internal sealed class GXResourceCache(ILogger logger)
                     }
                 }
                 group.Version = version;
-                await WriteAsync(storage, groupKey, "LastChanged", version.ToString("O", CultureInfo.InvariantCulture));
+                var persisted = new Dictionary<string, string?> { ["LastChanged"] = version.ToString("O", CultureInfo.InvariantCulture) };
                 var values = result.Version == state.Version ? new Dictionary<string, string?>(state.Values) : [];
                 foreach (var value in result.Values)
                 {
@@ -235,9 +239,10 @@ internal sealed class GXResourceCache(ILogger logger)
                     group.Values[key] = value.Value;
                     if (value.Value != null)
                     {
-                        await WriteAsync(storage, groupKey, key, value.Value);
+                        persisted[key] = value.Value;
                     }
                 }
+                await WriteValuesAsync(storage, groupKey, persisted);
             }
             if (!isCurrent() || group.Revision != state.Revision)
             {
@@ -508,6 +513,62 @@ internal sealed class GXResourceCache(ILogger logger)
     /// <returns>The stored permission epoch, or null when unavailable.</returns>
     internal Task<string?> PermissionEpochAsync(IGXLocalStorage storage, HttpClient http)
         => ReadAsync(storage, GroupKey(http, "menu"), "PermissionEpoch");
+
+    /// <summary>Reads missing versioned values using one batch when the browser storage supports it.</summary>
+    /// <param name="storage">Storage containing the requested resource group.</param>
+    /// <param name="group">Host-specific resource group.</param>
+    /// <param name="keys">Missing versioned resource keys.</param>
+    /// <returns>Persisted values keyed by their versioned resource identity.</returns>
+    private async Task<IReadOnlyDictionary<string, string?>> ReadValuesAsync(IGXLocalStorage storage, string group, string[] keys)
+    {
+        if (keys.Length == 0)
+        {
+            return new Dictionary<string, string?>();
+        }
+        if (storage is IGXResourceBatchStorage batch)
+        {
+            try
+            {
+                return await batch.ReadValuesAsync(group, keys);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Cannot read resource storage batch.");
+                return new Dictionary<string, string?>();
+            }
+        }
+        var values = new Dictionary<string, string?>();
+        foreach (var key in keys)
+        {
+            values[key] = await ReadAsync(storage, group, key);
+        }
+        return values;
+    }
+
+    /// <summary>Persists a startup resource group using one batch while retaining compatibility with other storage providers.</summary>
+    /// <param name="storage">Storage receiving the resource group.</param>
+    /// <param name="group">Host-specific resource group.</param>
+    /// <param name="values">Version metadata and resource values to persist together.</param>
+    /// <returns>A task completing after persistence has been attempted.</returns>
+    private async Task WriteValuesAsync(IGXLocalStorage storage, string group, IReadOnlyDictionary<string, string?> values)
+    {
+        if (storage is IGXResourceBatchStorage batch)
+        {
+            try
+            {
+                await batch.WriteValuesAsync(group, values);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Cannot write resource storage batch.");
+            }
+            return;
+        }
+        foreach (var value in values)
+        {
+            await WriteAsync(storage, group, value.Key, value.Value!);
+        }
+    }
 
     /// <summary>Reads browser storage and logs storage failures without preventing resource loading.</summary>
     /// <param name="storage">Browser storage service used to persist resource snapshots.</param>
