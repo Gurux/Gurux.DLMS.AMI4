@@ -34,8 +34,11 @@ namespace Gurux.DLMS.AMI.Http
     /// <summary>Sends JSON requests using the common AMI response validation contract.</summary>
     public static class GXHttpClientExtensions
     {
-        private static readonly JsonSerializerOptions DefaultRequestOptions = CreateDefaultRequestOptions();
+        /// <summary>Shared immutable request settings that omit values equal to their CLR defaults.</summary>
+        private static readonly JsonSerializerOptions _defaultRequestOptions = CreateDefaultRequestOptions();
 
+        /// <summary>Builds read-only request options with a populated type metadata resolver.</summary>
+        /// <returns>Options safe to reuse for concurrent HTTP requests.</returns>
         private static JsonSerializerOptions CreateDefaultRequestOptions()
         {
             var options = new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
@@ -57,13 +60,21 @@ namespace Gurux.DLMS.AMI.Http
             => PostAsJson<RET>(client, requestUri, value, cancellationToken, null);
 
         /// <summary>Sends JSON using custom request serialization settings. Response parsing uses web defaults.</summary>
+        /// <typeparam name="RET">The response model to deserialize.</typeparam>
+        /// <param name="client">HTTP client used to send the request.</param>
+        /// <param name="requestUri">Destination URI relative to the client base address, or an absolute URI.</param>
+        /// <param name="value">Request model to serialize.</param>
+        /// <param name="cancellationToken">Cancels request transmission or response reading.</param>
+        /// <param name="options">Request serializer settings, or null to omit default-valued properties.</param>
+        /// <returns>The deserialized, non-null response model.</returns>
+        /// <exception cref="Exception">The response body deserializes to null.</exception>
         public static async Task<RET> PostAsJson<RET>(this HttpClient client, string requestUri, object? value,
             CancellationToken cancellationToken, JsonSerializerOptions? options)
         {
-            options ??= DefaultRequestOptions;
+            options ??= _defaultRequestOptions;
             using HttpResponseMessage response = await client.PostAsJsonAsync(requestUri, value, options, cancellationToken);
             await response.EnsureSuccessAsync(cancellationToken);
-            var ret = await response.Content.ReadFromJsonAsync<RET>(cancellationToken: cancellationToken) ?? throw new Exception("Invalid reply.");
+            var ret = await response.Content.ReadFromJsonAsync<RET>(cancellationToken: cancellationToken) ?? throw new Exception(Properties.Resources.InvalidReply);
             return ret;
         }
 
@@ -80,10 +91,16 @@ namespace Gurux.DLMS.AMI.Http
             => PostAsJson(client, requestUri, value, cancellationToken, null);
 
         /// <summary>Sends JSON using custom request serialization settings without reading a reply.</summary>
+        /// <param name="client">HTTP client used to send the request.</param>
+        /// <param name="requestUri">Destination URI relative to the client base address, or an absolute URI.</param>
+        /// <param name="value">Request model to serialize.</param>
+        /// <param name="cancellationToken">Cancels request transmission or response validation.</param>
+        /// <param name="options">Request serializer settings, or null to omit default-valued properties.</param>
+        /// <returns>A task that completes when the server response has been validated.</returns>
         public static async Task PostAsJson(this HttpClient client, string requestUri, object value,
             CancellationToken cancellationToken, JsonSerializerOptions? options)
         {
-            options ??= DefaultRequestOptions;
+            options ??= _defaultRequestOptions;
             using HttpResponseMessage response = await client.PostAsJsonAsync(requestUri, value, options, cancellationToken);
             await response.EnsureSuccessAsync(cancellationToken);
         }
@@ -102,7 +119,7 @@ namespace Gurux.DLMS.AMI.Http
         {
             using HttpResponseMessage response = await client.GetAsync(requestUri, cancellationToken);
             await response.EnsureSuccessAsync(cancellationToken);
-            var ret = await response.Content.ReadFromJsonAsync<RET>(cancellationToken: cancellationToken) ?? throw new Exception("Invalid reply.");
+            var ret = await response.Content.ReadFromJsonAsync<RET>(cancellationToken: cancellationToken) ?? throw new Exception(Properties.Resources.InvalidReply);
             return ret;
         }
 

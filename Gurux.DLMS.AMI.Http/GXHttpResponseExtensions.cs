@@ -33,14 +33,27 @@ namespace Gurux.DLMS.AMI.Http;
 /// <summary>Validates AMI responses while retaining server diagnostics.</summary>
 public static class GXHttpResponseExtensions
 {
+    /// <summary>Reads an optional string property from a JSON problem-details object.</summary>
+    /// <param name="root">The parsed response value to inspect.</param>
+    /// <param name="name">The exact JSON property name to read.</param>
+    /// <returns>The string property value, or null when the object or string property is absent.</returns>
     private static string? Text(JsonElement root, string name) =>
         root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) &&
         value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     /// <summary>Throws for unsuccessful responses. The caller retains response ownership.</summary>
+    /// <param name="response">The HTTP response to validate and inspect for problem details.</param>
+    /// <param name="cancellationToken">Cancels reading the response body.</param>
+    /// <returns>A task that completes when the response has been validated.</returns>
+    /// <exception cref="GXMaintenanceException">The server reports a maintenance-mode response.</exception>
+    /// <exception cref="UnauthorizedAccessException">The response denies authentication or authorization.</exception>
+    /// <exception cref="GXHttpException">Another unsuccessful response is received.</exception>
     public static async Task EnsureSuccessAsync(this HttpResponseMessage response, CancellationToken cancellationToken = default)
     {
-        if (response.IsSuccessStatusCode) return;
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
         string content = await response.Content.ReadAsStringAsync(cancellationToken);
         JsonDocument? document = null;
         try
@@ -53,7 +66,10 @@ public static class GXHttpResponseExtensions
             if (response.StatusCode == HttpStatusCode.ServiceUnavailable && Text(root, "type") == "maintenance")
             {
                 var maintenance = new GXMaintenanceException(detail ?? "Site is on maintenance mode.");
-                if (DateTimeOffset.TryParse(Text(root, "endTime"), out var end)) maintenance.EndTime = end;
+                if (DateTimeOffset.TryParse(Text(root, "endTime"), out var end))
+                {
+                    maintenance.EndTime = end;
+                }
                 maintenance.RetryAfter = response.Headers.RetryAfter?.Delta ??
                     (response.Headers.RetryAfter?.Date is DateTimeOffset retryAt ? retryAt - DateTimeOffset.UtcNow : null);
                 throw maintenance;
@@ -65,19 +81,35 @@ public static class GXHttpResponseExtensions
                 foreach (var field in validation.EnumerateObject())
                 {
                     if (field.Value.ValueKind == JsonValueKind.Array)
+                    {
                         errors[field.Name] = field.Value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String)
                             .Select(v => v.GetString()!).ToArray();
+                    }
                     else if (field.Value.ValueKind == JsonValueKind.String)
+                    {
                         errors[field.Name] = [field.Value.GetString()!];
+                    }
                 }
             }
             var lines = new List<string>();
-            if (!string.IsNullOrWhiteSpace(title)) lines.Add(title);
-            if (!string.IsNullOrWhiteSpace(detail)) lines.Add(detail);
+            if (!string.IsNullOrWhiteSpace(title))
+            {
+                lines.Add(title);
+            }
+            if (!string.IsNullOrWhiteSpace(detail))
+            {
+                lines.Add(detail);
+            }
             foreach (var field in errors)
             {
-                if (field.Key == "DuplicateUserName") lines.AddRange(field.Value.Take(1));
-                else lines.AddRange(field.Value.Select(message => $"{field.Key}: {message}"));
+                if (field.Key == "DuplicateUserName")
+                {
+                    lines.AddRange(field.Value.Take(1));
+                }
+                else
+                {
+                    lines.AddRange(field.Value.Select(message => $"{field.Key}: {message}"));
+                }
             }
             string message = string.Join(Environment.NewLine, lines);
             if (string.IsNullOrWhiteSpace(message))
@@ -87,7 +119,9 @@ public static class GXHttpResponseExtensions
                 message = string.IsNullOrWhiteSpace(explanation) ? fallback : $"{fallback}: {explanation}";
             }
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
                 throw new UnauthorizedAccessException(detail ?? title ?? message);
+            }
             throw new GXHttpException(message, response.StatusCode, title, detail, Text(root, "traceId"), errors);
         }
         finally { document?.Dispose(); }
