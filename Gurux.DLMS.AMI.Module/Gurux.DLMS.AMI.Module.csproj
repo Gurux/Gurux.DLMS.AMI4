@@ -1,6 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk.Razor">
+﻿<Project Sdk="Microsoft.NET.Sdk.Razor">
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <OutputType>Library</OutputType>
@@ -18,10 +18,9 @@
         <RepositoryUrl>https://github.com/gurux/gurux.dlms.ami4</RepositoryUrl>
         <PackageTags>Gurux Device Framework Network DLMS AMI</PackageTags>
         <PackageId>Gurux.DLMS.AMI.Module</PackageId>
-        <ApplicationIcon>gurux_dlms_ami.ico</ApplicationIcon>
         <PlatformTarget>AnyCPU</PlatformTarget>
         <PackageLicenseExpression>GPL-2.0-only</PackageLicenseExpression>
-        <PackageIcon>gurux_dlms_ami.png</PackageIcon>
+        <PackageIcon>Gurux.DLMS.AMI.Module.png</PackageIcon>
         <PackageReadmeFile>README.md</PackageReadmeFile>
     </PropertyGroup>
     <PropertyGroup>
@@ -29,16 +28,27 @@
         <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     </PropertyGroup>
     <ItemGroup>
-        <PackageReference Include="Microsoft.AspNetCore.Authorization" Version="10.0.14" />
-        <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.14" />
-        <PackageReference Include="Microsoft.AspNetCore.Http.Abstractions" Version="2.3.13" />
-        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.14" />
+        <PackageReference Include="Microsoft.AspNetCore.Http.Abstractions" Version="2.3.15" />
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+    </ItemGroup>
+    <!-- ASP.NET versions are managed per target framework. Exclude them from NuGet
+         Update All, which otherwise attempts to apply the .NET 11 version to .NET 10.
+         Update these explicit versions here when upgrading each target framework. -->
+    <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+        <PackageReference Include="Microsoft.AspNetCore.Components.Authorization" Version="10.0.15" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.15" IsImplicitlyDefined="true" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+        <PackageReference Include="Microsoft.AspNetCore.Authorization" Version="11.0.1" IsImplicitlyDefined="true"  />
+        <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="11.0.1" IsImplicitlyDefined="true" />
     </ItemGroup>
     <ItemGroup>
-        <None Include="gurux_dlms_ami.png" Pack="true" PackagePath="\" />
-        <None Update="README.md" Pack="true" PackagePath="\" />
-    </ItemGroup>
-    <ItemGroup>
-        <ApiCompatSuppressionFile Include="CompatibilitySuppressions.xml" />
+        <Compile Remove="Test\**\*.cs" />
+        <EmbeddedResource Remove="Test\**\*" />
+        <Content Remove="Test\**\*" />
+        <None Remove="Test\**\*" />
+        <None Include="Gurux.DLMS.AMI.Module.png" Pack="true" PackagePath="\" />
+        <None Remove="README.md" />
+        <None Include="README.md" Pack="true" PackagePath="\" />
     </ItemGroup>
 </Project>
