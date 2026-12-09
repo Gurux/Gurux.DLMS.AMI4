@@ -6,6 +6,8 @@ The library allows AMI components and extension modules to use common services t
 
 ## What is it used for?
 
+- **Atomic module operations:** commit participating repository changes, history and module-owned metadata together through `IGXAmiAtomicOperation`.
+- **Agent task results:** validate allocation claims, reload creator permissions and commit module receipts through `IGXAmiTaskResults` and a queue-bound `GXAmiTaskResultContract`.
 - **Database access:** read and modify application data, manage tables, and work with transactions through `IGXDatabase`.
 - **Query descriptions:** describe selected columns, filters, joins, ordering, and pagination without referencing the host's ORM directly.
 - **Notifications:** integrate email, SMS, and MQTT message delivery.
@@ -36,6 +38,20 @@ To build from this directory with the .NET 10 SDK:
 ```sh
 dotnet build Gurux.DLMS.AMI.Services.csproj
 ```
+
+## Shared module persistence
+
+`GXModuleOperation`, `GXModuleStorage` and `IGXAmiModuleStorage` are defined in the `Gurux.DLMS.AMI.Services` namespace and assembly. Shared keeps only the property conversion rules: `GXModuleSettings.DataPropertyPrefix` and `GXModuleSettings.IsDataProperty`. The server implements database persistence and provider-specific schema handling. This dependency direction lets Shared convert module settings without referencing Services.
+
+Use `IGXAmiModuleStorage` for durable batch mappings, submission metadata and committed receipts. `GXModuleOperation` is scoped by `ModuleId`, `Kind` and the caller's `OperationId`; its `OwnerId` and immutable request `Fingerprint` bind retries to the original operation. `SchemaVersion` versions the module's nonsecret JSON `Data`. `State`, `CorrelationId`, `ParentId` and `SearchText` support queue projection, duplicate detection, receipt fan-out and SQL filtering without a new table for each module.
+
+Call `InitializeAsync` before starting an `IGXAmiAtomicOperation`. Save an operation inside the same atomic callback as its participating repository mutations. Reuse the stored `ConcurrencyStamp` when updating; a missing or stale stamp rejects the update. Identical request retries should return the existing result after checking current resource permissions. Device task state remains authoritative for queued device work. Expired receipts no longer authorize recovery and are purged during initialization.
+
+Use existing `GXModule.Properties` for small, infrequently changed configuration collections such as providers and customer assignments. `ReadPropertiesAsync` and `SavePropertyAsync` reserve names beginning with `$data.`, encrypt the complete JSON value through the host cryptographic service and update one property at a time. Property writes require the current atomic operation and the expected concurrency stamp. The ordinary settings converter, editor and reconciliation path hide and preserve these records. Keep host encryption keys available across restarts and server instances.
+
+The storage service is a trusted server boundary, not a public authorization endpoint. Modules still validate the authenticated owner, resource access and payload schema. Store hashed public tracking credentials instead of plaintext tokens. Submission repositories that need filtered counts or fan-out may query shared operation rows through the host ORM, retaining their serializable metadata transactions. Private source files and external publication remain outside database atomicity.
+
+Existing clock batches, import receipts, catalog runs, token groups, providers, customer assignments and script/profile submissions are imported without changing their public identifiers. Legacy mappings are retained only to read existing installations; new installations do not create those module tables. Shared metadata survives ordinary uninstall and data-only cleanup. Explicit full data-and-table cleanup removes only the selected module's shared records and never drops the shared tables.
 
 ## More information
 
