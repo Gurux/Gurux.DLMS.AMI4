@@ -120,4 +120,7 @@
   <data name="Script" xml:space="preserve">
     <value>Script</value>
   </data>
+  <data name="OnlyCSharpScriptBodiesSupported" xml:space="preserve">
+    <value>Only C# script bodies are supported.</value>
+  </data>
 </root>

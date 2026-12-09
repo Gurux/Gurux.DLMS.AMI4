@@ -39,7 +39,8 @@ namespace Gurux.DLMS.AMI.Script;
 /// <summary>Shared script wrapper, compiler and assembly dependency inspection.</summary>
 public static class GXScriptCompiler
 {
-    private static readonly string[] DefaultNamespaces =
+    /// <summary>Namespaces imported into every generated C# script wrapper.</summary>
+    private static readonly string[] _defaultNamespaces =
     [
         "System", "System.Linq", "System.Linq.Expressions", "System.Collections.Generic", "System.Threading.Tasks",
         "Gurux.Common", "Gurux.DLMS.Enums", "Gurux.DLMS.AMI.Script", "Gurux.DLMS.AMI.Shared.DIs",
@@ -53,19 +54,28 @@ public static class GXScriptCompiler
     ];
 
     /// <summary>Compiles a script body using the same generated type on server and agent.</summary>
+    /// <param name="name">Name assigned to the generated assembly.</param>
+    /// <param name="language">Language of the script; only C# is supported.</param>
+    /// <param name="source">Members to place inside the generated script class.</param>
+    /// <param name="namespaces">Optional semicolon-separated namespace imports.</param>
+    /// <param name="errors">Receives compilation diagnostics.</param>
+    /// <param name="methods">Receives discovered methods when supplied.</param>
+    /// <returns>Compiled assembly bytes, or null when compilation fails.</returns>
+    /// <exception cref="NotSupportedException">The requested language is not C#.</exception>
+    /// <exception cref="ArgumentException">The script body is null, empty, or whitespace.</exception>
     public static byte[]? Compile(string name, ScriptLanguage language, string source, string? namespaces,
         List<GXScriptException> errors, List<MethodDeclarationSyntax>? methods)
     {
         if (language != ScriptLanguage.CSharp)
         {
-            throw new NotSupportedException("Only C# script bodies are supported.");
+            throw new NotSupportedException(Properties.Resources.OnlyCSharpScriptBodiesSupported);
         }
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
         // Default namespaces must be available even before the first meter operation.
         Assembly.Load("Gurux.DLMS");
         Assembly.Load("Gurux.Common");
         var text = new StringBuilder();
-        foreach (var item in DefaultNamespaces.Concat((namespaces ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)).Distinct())
+        foreach (var item in _defaultNamespaces.Concat((namespaces ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)).Distinct())
         {
             text.Append("using ").Append(item.Trim()).AppendLine(";");
         }
@@ -79,6 +89,8 @@ public static class GXScriptCompiler
     }
 
     /// <summary>Reads the emitted DLL references without loading or running script code.</summary>
+    /// <param name="image">Managed PE image produced by compilation.</param>
+    /// <returns>Referenced assembly identities ordered by assembly name.</returns>
     public static List<GXScriptDependency> ReadDependencies(byte[] image)
     {
         using var stream = new MemoryStream(image, false);
@@ -90,6 +102,8 @@ public static class GXScriptCompiler
             }).OrderBy(d => d.Name, StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>Finds managed assembly references from trusted platform assemblies, host files, and loaded assemblies.</summary>
+    /// <returns>Assembly paths deduplicated by case-insensitive assembly name.</returns>
     internal static string[] GetReferencePaths()
     {
         var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -117,6 +131,7 @@ public static class GXScriptCompiler
     }
 
     /// <summary>Returns assembly versions available to the current host without loading script assemblies.</summary>
+    /// <returns>Assembly names mapped to the locally available versions.</returns>
     public static Dictionary<string, string> GetAvailableVersions()
     {
         var versions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -137,6 +152,9 @@ public static class GXScriptCompiler
     }
 
     /// <summary>Requires complete dependency metadata and exact local assembly versions.</summary>
+    /// <param name="dependencies">Dependencies recorded when the script was compiled.</param>
+    /// <param name="versions">Assembly versions available on the execution host.</param>
+    /// <returns>True when dependency metadata is nonempty and every version matches the host.</returns>
     public static bool Matches(IReadOnlyCollection<GXScriptDependency>? dependencies, IReadOnlyDictionary<string, string> versions)
         => dependencies?.Count > 0 && dependencies.All(d => versions.TryGetValue(d.Name, out var version) && version == d.AssemblyVersion);
 }
