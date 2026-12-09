@@ -32,7 +32,7 @@ WORKDIR /app
 RUN mkdir -p /data && chown app:app /app /data
 USER $APP_UID
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["Gurux.DLMS.AMI.Agent/Gurux.DLMS.AMI.Agent.csproj", "Gurux.DLMS.AMI.Agent/"]
@@ -45,7 +45,7 @@ COPY Gurux.DLMS.AMI.Agent/ Gurux.DLMS.AMI.Agent/
 COPY Gurux.DLMS.AMI.Shared/ Gurux.DLMS.AMI.Shared/
 COPY Gurux.DLMS.AMI.Script/ Gurux.DLMS.AMI.Script/
 RUN --mount=type=cache,id=ami-nuget,target=/root/.nuget/packages,sharing=locked \
-    dotnet publish "Gurux.DLMS.AMI.Agent/Gurux.DLMS.AMI.Agent.csproj" -c $BUILD_CONFIGURATION --no-restore -o /app/publish -p:UseAppHost=false
+    dotnet publish "Gurux.DLMS.AMI.Agent/Gurux.DLMS.AMI.Agent.csproj" -c $BUILD_CONFIGURATION --framework net10.0 --no-restore -o /app/publish -p:UseAppHost=false
 
 FROM base AS final
 COPY --from=build --chown=app:app /app/publish/ ./
