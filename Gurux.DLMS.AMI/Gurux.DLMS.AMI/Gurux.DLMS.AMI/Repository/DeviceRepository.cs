@@ -330,30 +330,15 @@ namespace Gurux.DLMS.AMI.Server.Repository
             ListDevices? request,
             ListDevicesResponse? response,
             CancellationToken cancellationToken = default)
-            => await ListCoreAsync(request, response, cancellationToken, null);
+            => await ListCoreAsync(request, response, cancellationToken);
 
-        /// <summary>Finds only accessible devices whose names occur in a name batch.</summary>
-        /// <param name="names">At most 1000 exact names to resolve.</param>
-        /// <param name="token">Cancels the lookup.</param>
-        /// <returns>Accessible matches, including ambiguous names for caller validation.</returns>
-        /// <exception cref="ArgumentException">The name array is missing or exceeds the batch limit.</exception>
-        internal async Task<GXDevice[]> ListByNamesAsync(string[] names, CancellationToken token)
-        {
-            if (names == null || names.Length is < 1 or > 1000)
-            {
-                throw new ArgumentException(nameof(names));
-            }
-            return (await ListCoreAsync(new ListDevices { Count = 0 }, null, token, names)).ToArray();
-        }
-
-        /// <summary>Lists authorized devices with optional exact name restrictions inside the current transaction.</summary>
+        /// <summary>Lists authorized devices using the public filter and paging options inside the current transaction.</summary>
         /// <param name="request">Host filter and paging options.</param>
         /// <param name="response">Optional result counts and device collection.</param>
         /// <param name="cancellationToken">Cancels the lookup.</param>
-        /// <param name="names">Optional exact names applied before retrieval.</param>
         /// <returns>The accessible devices matching every requested restriction.</returns>
         private async Task<IEnumerable<GXDevice>> ListCoreAsync(ListDevices? request, ListDevicesResponse? response,
-            CancellationToken cancellationToken, string[]? names)
+            CancellationToken cancellationToken)
         {
             await _authorizationService.EnsureAnyPolicyAsync(_user, GXDevicePolicies.View);
             GXSelectArgs arg;
@@ -431,10 +416,6 @@ namespace Gurux.DLMS.AMI.Server.Repository
                 {
                     arg.Where.And<GXDevice>(w => request.Included.Contains(w.Id));
                 }
-            }
-            if (names != null)
-            {
-                arg.Where.And<GXDevice>(device => names.Contains(device.Name));
             }
             arg.Distinct = true;
             GXDateTimeFilters.Apply<GXDevice>(arg, request?.DateFilters);
@@ -642,7 +623,7 @@ namespace Gurux.DLMS.AMI.Server.Repository
         /// <summary>Creates or updates authorized devices, assigns memberships, and processes key, notification, and workflow changes.</summary>
         /// <param name="devices">Devices to create or update under repository authorization.</param>
         /// <param name="cancellationToken">Cancels the asynchronous operation and any wait for its synchronization gate.</param>
-        /// <param name="columns">Optional selected columns retained by the persistence or query contract.</param>
+        /// <param name="columns">Selected edit columns. Explicit Template and Type together permit assigning an authorized template to a device without object records.</param>
         /// <param name="lateBinding">Whether template-derived objects and values are resolved when the device is materialized.</param>
         /// <param name="groups">Optional device groups explicitly assigned during persistence.</param>
         /// <returns>Identifiers of the persisted devices.</returns>
@@ -809,13 +790,9 @@ namespace Gurux.DLMS.AMI.Server.Repository
                             }
                             if (s?.Password?.Length > 0)
                             {
-                                if (s.Authentication == (byte)Enums.Authentication.Low)
+                                if (GXPasswordAuthentication.GetKeyType((Enums.Authentication)s.Authentication) is KeyManagementType passwordType)
                                 {
-                                    UpdateKeys(tmp.First(), KeyManagementType.LLSPassword, s.Password);
-                                }
-                                else if (s.Authentication == (byte)Enums.Authentication.High)
-                                {
-                                    UpdateKeys(tmp.First(), KeyManagementType.HLSPassword, s.Password);
+                                    UpdateKeys(tmp.First(), passwordType, s.Password);
                                 }
                                 s.Password = null;
                             }
@@ -866,16 +843,21 @@ namespace Gurux.DLMS.AMI.Server.Repository
                         throw new ArgumentNullException(Properties.Resources.ArrayIsEmpty);
                     }
                     device.Updated = DateTime.Now;
-                    GXUpdateArgs args = GXUpdateArgs.Update(device, columns);
-                    args.Exclude<GXDevice>(q => new
+                    GXDeviceTemplate? assignmentTemplate = null;
+                    bool hasAssignmentObjects = false;
+                    if (columns != null && ServerHelpers.Contains(columns, nameof(GXDevice.Template)))
                     {
-                        q.Objects,
-                        q.CreationTime,
-                        q.DeviceGroups,
-                        q.Type,
-                        q.Properties,
-                        q.Template,
-                    });
+                        if (device.Template == null)
+                        {
+                            throw new ArgumentException(Properties.Resources.ResourceManager.GetString("InvalidDeviceTemplateAssignment"));
+                        }
+                        assignmentTemplate = await _serviceProvider.GetRequiredService<IDeviceTemplateRepository>()
+                            .ReadAsync(device.Template.Id, null, cancellationToken);
+                        var assignmentObjects = GXSelectArgs.Select<GXObject>(item => item.Id, item => item.Device!.Id == device.Id);
+                        assignmentObjects.Count = 1;
+                        hasAssignmentObjects = (await connection.SelectAsync<GXObject>(transaction, assignmentObjects, cancellationToken)).Count != 0;
+                    }
+                    GXUpdateArgs args = GXDeviceTemplateAssignment.CreateUpdate(device, columns, assignmentTemplate, hasAssignmentObjects);
                     if (!_user.IsInRole(GXRoles.Admin) ||
                        device.Creator == null ||
                        string.IsNullOrEmpty(device.Creator.Id))

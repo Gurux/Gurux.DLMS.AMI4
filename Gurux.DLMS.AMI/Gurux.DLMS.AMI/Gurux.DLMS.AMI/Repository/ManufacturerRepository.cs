@@ -588,9 +588,9 @@ namespace Gurux.DLMS.AMI.Server.Repository
                                         //Add new settings.
                                         if (uModel.Versions != null)
                                         {
-                                            List<GXDeviceSettings> addedSettings = [];
                                             foreach (var uVersion in uModel.Versions)
                                             {
+                                                List<GXDeviceSettings> addedSettings = [];
                                                 if (uVersion.Id == Guid.Empty)
                                                 {
                                                     //If new version.

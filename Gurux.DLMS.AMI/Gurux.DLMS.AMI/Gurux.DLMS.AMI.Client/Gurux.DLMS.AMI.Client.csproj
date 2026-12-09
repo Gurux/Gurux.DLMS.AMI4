@@ -1,9 +1,7 @@
-<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+﻿<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
     <PropertyGroup>
         <DefaultItemExcludes>$(DefaultItemExcludes);Testing/**</DefaultItemExcludes>
         <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
-        <AmiAspNetCoreVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.0</AmiAspNetCoreVersion>
-        <AmiAspNetCoreVersion Condition="'$(TargetFramework)' == 'net10.0'">10.0.15</AmiAspNetCoreVersion>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <NoDefaultLaunchSettingsFile>true</NoDefaultLaunchSettingsFile>
@@ -13,19 +11,31 @@
         <Version Condition=" '$(BUILD_BUILDNUMBER)' != '' ">$(BUILD_BUILDNUMBER)</Version>
     </PropertyGroup>
     <ItemGroup>
-        <PackageReference Include="Gurux.DLMS.AMI.Module" Version="5.0.2611.1101" />
+        <PackageReference Include="Gurux.DLMS.AMI.Module" Version="5.0.2612.901" />
         <PackageReference Include="Gurux.DLMS" Version="9.0.2612.701" />
-        <PackageReference Include="Gurux.DLMS.AMI.Http" Version="4.1.2611.501" />
-        <PackageReference Include="Gurux.DLMS.AMI.Script" Version="4.1.2611.901" />
-        <PackageReference Include="Gurux.DLMS.UI.Components" Version="1.0.2612.701" />
+        <PackageReference Include="Gurux.DLMS.AMI.Http" Version="4.1.2612.901" />
+        <PackageReference Include="Gurux.DLMS.AMI.Script" Version="4.1.2612.901" />
+        <PackageReference Include="Gurux.UI.Components" Version="4.0.2612.901" Condition="'$(GuruxUIComponentsProject)' == ''" />
+        <PackageReference Include="Gurux.DLMS.UI.Components" Version="1.0.2612.901" />
         <PackageReference Include="Gurux.Net" Version="9.0.2611.1802" />
         <PackageReference Include="Gurux.Scheduling" Version="1.0.2609.2201" />
         <PackageReference Include="Gurux.Serial" Version="9.0.2611.2501" />
         <PackageReference Include="Gurux.Updater.Net" Version="1.0.2611.2501" />
-        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="$(AmiAspNetCoreVersion)" />
-        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Authentication" Version="$(AmiAspNetCoreVersion)" />
-        <PackageReference Include="Microsoft.AspNetCore.Http.Connections.Client" Version="$(AmiAspNetCoreVersion)" />
-        <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="$(AmiAspNetCoreVersion)" />
+    </ItemGroup>
+    <!-- ASP.NET versions are managed per target framework. Exclude them from NuGet
+         Update All, which otherwise attempts to apply the .NET 11 version to .NET 10.
+         Update these explicit versions here when upgrading each target framework. -->
+    <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Authentication" Version="11.0.0" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.AspNetCore.Http.Connections.Client" Version="11.0.0" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.0" IsImplicitlyDefined="true" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Authentication" Version="10.0.15" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.AspNetCore.Http.Connections.Client" Version="10.0.15" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.15" IsImplicitlyDefined="true" />
     </ItemGroup>
     <ItemGroup>
         <Compile Update="Properties\Resources.Designer.cs">

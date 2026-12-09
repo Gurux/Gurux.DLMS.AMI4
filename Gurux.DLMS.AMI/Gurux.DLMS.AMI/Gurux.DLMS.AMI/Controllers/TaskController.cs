@@ -42,7 +42,7 @@ namespace Gurux.DLMS.AMI.Server.Repository
     /// </remarks>
     [Route("api/[controller]")]
     [ApiController]
-    public class TaskController(ITaskRepository taskRepository) : ControllerBase
+    public partial class TaskController(ITaskRepository taskRepository) : ControllerBase
     {
         private readonly ITaskRepository _taskRepository = taskRepository;
 

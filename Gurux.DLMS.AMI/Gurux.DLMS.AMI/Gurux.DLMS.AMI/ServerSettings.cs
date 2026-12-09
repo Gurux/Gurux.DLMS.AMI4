@@ -25,6 +25,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
 // --------------------------------------------------------------------------
 
+using Gurux.DLMS.AMI.Services;
 using Gurux.DLMS.AMI.Client.Shared;
 using Gurux.DLMS.AMI.Client.Shared.KeyManagement;
 using Gurux.DLMS.AMI.Data;
@@ -202,7 +203,6 @@ namespace Gurux.DLMS.AMI.Server
             services.AddTransient<IUserRepository, UserRepository>();
             services.AddTransient<IUserGroupRepository, UserGroupRepository>();
             services.AddTransient<IDeviceRepository, DeviceRepository>();
-            GXRepositoryBatchServices.Register(services);
             services.AddTransient<IObjectRepository, ObjectRepository>();
             services.AddTransient<IObjectTemplateRepository, ObjectTemplateRepository>();
             services.AddTransient<IAttributeRepository, AttributeRepository>();
@@ -589,6 +589,7 @@ namespace Gurux.DLMS.AMI.Server
                         manager.CreateTable<GXCatalogProduct>(t, true, false);
 
                         manager.CreateTable<GXModulePolicy>(t, false, false);
+                        manager.CreateTable<GXModuleOperation>(t, true, false);
                         manager.CreateTable<GXScriptPolicy>(t, true, false);
                         manager.CreateTable<GXTriggerPolicy>(t, true, false);
                         manager.CreateTable<GXWorkflowPolicy>(t, true, false);
@@ -694,8 +695,10 @@ namespace Gurux.DLMS.AMI.Server
         }
 
         /// <summary>
-        /// Update database.
+        /// Creates missing database tables, updates existing table schemas and ensures default configuration entries.
         /// </summary>
+        /// <param name="connection">The database connection to update, or <see langword="null"/> to skip the update.</param>
+        /// <param name="logger">The logger that reports table creation when information logging is enabled.</param>
         internal static void UpdateDatabase(GXDbConnection? connection,
             ILogger<GXConfiguration> logger)
         {
@@ -713,7 +716,10 @@ namespace Gurux.DLMS.AMI.Server
                         {
                             if (!manager.TableExist(transaction, type))
                             {
-                                logger.LogInformation("Creating table {Table}.", type.Name);
+                                if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Information))
+                                {
+                                    logger.LogInformation("Creating table {Table}.", type.Name);
+                                }
                                 manager.CreateTable(transaction, type, true, false);
                             }
                             else if (manager.GetTableChanges(transaction, type).Length != 0)

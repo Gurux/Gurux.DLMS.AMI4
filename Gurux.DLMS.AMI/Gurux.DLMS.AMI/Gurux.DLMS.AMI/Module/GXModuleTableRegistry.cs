@@ -26,6 +26,7 @@
 // --------------------------------------------------------------------------
 
 using Gurux.DLMS.AMI.Services.Database;
+using Gurux.DLMS.AMI.Services;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
@@ -74,10 +75,12 @@ public sealed class GXModuleTableRegistry(IGXDatabase database)
         }
         return "";
     }
-    /// <summary>Performs the register operation.</summary>
-    /// <param name="moduleId">The module id.</param>
-    /// <param name="tables">The tables.</param>
-    /// <param name="token">Token used to cancel the operation.</param>
+    /// <summary>Registers module-owned tables while protecting the host, Shared and Services schemas.</summary>
+    /// <param name="moduleId">Identifier of the module declaring ownership.</param>
+    /// <param name="tables">Physical table types and their data retention classifications.</param>
+    /// <param name="token">Cancels schema inspection and ownership persistence.</param>
+    /// <returns>Completes once the validated table ownership declarations have been persisted.</returns>
+    /// <exception cref="InvalidOperationException">A declaration targets a protected table or conflicts with another module's ownership.</exception>
     public async Task RegisterAsync(string moduleId, IReadOnlyList<AmiModuleTableRegistration> tables, CancellationToken token)
     {
         moduleId = moduleId.ToUpperInvariant();
@@ -88,7 +91,10 @@ public sealed class GXModuleTableRegistry(IGXDatabase database)
 
         foreach (var table in tables)
         {
-            if (!table.Type.IsClass || table.Type.IsAbstract || !Enum.IsDefined(table.Kind) || table.Type.Assembly == typeof(IGXDatabase).Assembly || table.Type.Namespace?.StartsWith("Gurux.DLMS.AMI.Server", StringComparison.Ordinal) == true)
+            if (!table.Type.IsClass || table.Type.IsAbstract || !Enum.IsDefined(table.Kind)
+                || table.Type.Assembly == typeof(IGXDatabase).Assembly
+                || table.Type.Assembly == typeof(IGXAmiModuleStorage).Assembly
+                || table.Type.Namespace?.StartsWith("Gurux.DLMS.AMI.Server", StringComparison.Ordinal) == true)
             {
                 throw new InvalidOperationException("Modules cannot own host or shared tables.");
             }
@@ -104,6 +110,7 @@ public sealed class GXModuleTableRegistry(IGXDatabase database)
             var nameMethod = typeof(GXDbConnection).GetMethod(nameof(GXDbConnection.GetTableName))!;
             var protectedNames = typeof(IGXDatabase).Assembly.GetTypes().Where(t => t.IsClass && t.Namespace?.StartsWith("Gurux.DLMS.AMI.Shared.DTOs", StringComparison.Ordinal) == true).Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             protectedNames.Add(nameof(GXModuleTableOwnership));
+            protectedNames.Add(nameof(GXModuleOperation));
             foreach (var declaration in tables)
             {
                 // Public ORM API supplies the mapped table name; no private reflection.

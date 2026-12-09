@@ -670,7 +670,7 @@ namespace Gurux.DLMS.AMI.Client
                     {
                         try
                         {
-                            var updates = Helpers.GXDeviceImportUpdates.Expand(items);
+                            var updates = Helpers.GXNotificationBatchUpdates.Expand(items);
                             if (updates.Any(item => item.Type.StartsWith("notification.", StringComparison.Ordinal) || item.Type.StartsWith("user-setting.", StringComparison.Ordinal)))
                             {
                                 await RefreshNotificationsAsync(http);

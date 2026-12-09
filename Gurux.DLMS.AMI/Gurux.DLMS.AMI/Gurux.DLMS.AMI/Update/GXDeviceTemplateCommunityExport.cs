@@ -104,7 +104,9 @@ public static class GXDeviceTemplateCommunityExport
             if (json.RootElement.TryGetProperty(name, out var value) &&
                 value.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
             {
-                device.Add(new XElement(ns + name, value.GetRawText()));
+                // The logical-name setting has a different XML name from its JSON property.
+                var xmlName = name == "UseLogicalNameReferencing" ? "UseLN" : name;
+                device.Add(new XElement(ns + xmlName, value.GetRawText()));
             }
         }
         // JSON stores these as numbers, but their XML properties require enum names.
@@ -124,6 +126,9 @@ public static class GXDeviceTemplateCommunityExport
             }
             device.Add(new XElement(ns + "ServiceClass", ((ServiceClass)settings.ServiceClass).ToString()));
         }
+        var associationVersion = (template.Objects ?? []).FirstOrDefault(item => item.Removed == null
+            && item.ObjectType == (int)ObjectType.AssociationLogicalName)?.Version ?? 1;
+        var useAccess3 = settings.UseLogicalNameReferencing && associationVersion >= 3;
         var objects = new XElement(ns + "Objects2");
         foreach (var item in (template.Objects ?? []).Where(item => item.Removed == null))
         {
@@ -148,9 +153,9 @@ public static class GXDeviceTemplateCommunityExport
                 {
                     throw new ArgumentException("An attribute has an invalid data type.");
                 }
-                var accessName = Enum.IsDefined((AccessMode)attribute.AccessLevel) ? "Access" : "Access3";
+                var accessName = useAccess3 || !Enum.IsDefined((AccessMode)attribute.AccessLevel) ? "Access3" : "Access";
                 // AccessMode3 XML names are individual numeric flags, separated by spaces.
-                var accessValue = accessName == "Access"
+                var accessValue = accessName == "Access" || attribute.AccessLevel == 0
                     ? attribute.AccessLevel.ToString(CultureInfo.InvariantCulture)
                     : string.Join(" ", Enumerable.Range(0, 32).Select(bit => 1U << bit)
                         .Where(bit => (attribute.AccessLevel & bit) != 0));

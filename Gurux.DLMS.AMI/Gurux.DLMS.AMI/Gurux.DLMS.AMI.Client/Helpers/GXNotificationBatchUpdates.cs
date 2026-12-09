@@ -30,26 +30,29 @@ using Gurux.DLMS.AMI.Shared.DTOs;
 
 namespace Gurux.DLMS.AMI.Client.Helpers;
 
-/// <summary>Restores edit identities from compact importer notifications for existing editor subscriptions.</summary>
-public static class GXDeviceImportUpdates
+/// <summary>Restores resource edit identities from explicitly versioned notification batches.</summary>
+public static class GXNotificationBatchUpdates
 {
 
     /// <summary>Preserves list invalidations and expands compact edits without discarding unrelated notifications.</summary>
     /// <param name="notifications">A recipient's SignalR update payload.</param>
     /// <returns>Updates understood by existing list and individual device views.</returns>
-    /// <remarks>The transport-only importer source marker is removed from expanded edits, restoring ordinary device event semantics.</remarks>
+    /// <remarks>Version-one summaries use Source only for transport ownership. Expanded items restore ordinary resource edit semantics; unversioned notifications remain untouched.</remarks>
     public static GXTarget[] Expand(IEnumerable<GXTarget> notifications)
     {
         var result = new List<GXTarget>();
         foreach (var item in notifications)
         {
             string[]? ids = null;
-            if (item.Source == "Gurux.AMI.Device.Importer" && item.Type == "device.edit" && item.Id == null && item.Settings != null)
+            if (item.Type.EndsWith(".edit", StringComparison.Ordinal) && item.Id == null && item.Settings != null)
             {
                 try
                 {
                     using var document = JsonDocument.Parse(item.Settings);
-                    if (document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty("ids", out var values) && values.ValueKind == JsonValueKind.Array)
+                    if (document.RootElement.ValueKind == JsonValueKind.Object
+                        && document.RootElement.TryGetProperty("batchVersion", out var version) && version.ValueKind == JsonValueKind.Number
+                        && version.TryGetInt32(out int format) && format == 1
+                        && document.RootElement.TryGetProperty("ids", out var values) && values.ValueKind == JsonValueKind.Array)
                     {
                         ids = values.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String)
                             .Select(value => value.GetString()!).Where(value => Guid.TryParse(value, out _)).Distinct().ToArray();

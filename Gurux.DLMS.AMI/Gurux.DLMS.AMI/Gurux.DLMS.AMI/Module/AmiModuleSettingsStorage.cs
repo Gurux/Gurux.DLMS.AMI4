@@ -151,13 +151,14 @@ internal static class AmiModuleSettingsStorage
             return;
         }
         var id = module.Id;
-        var properties = module.Properties;
+        var properties = module.Properties.Where(p => !GXModuleSettings.IsDataProperty(p.Name)).ToList();
         if (properties.Any(p => string.IsNullOrWhiteSpace(p.Name) || p.Name.Length > 64) ||
             properties.Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != properties.Count)
             {
             throw new ArgumentException("Module property names must be unique and contain 1 to 64 characters.");
         }
-        var stored = (await ReadModuleAsync(connection, id, token, transaction))?.Properties ?? [];
+        var stored = ((await ReadModuleAsync(connection, id, token, transaction))?.Properties ?? [])
+            .Where(p => !GXModuleSettings.IsDataProperty(p.Name)).ToList();
         foreach (var previous in stored.Where(p => !properties.Any(v => v.Name == p.Name && v.Removed == null)))
             {
             await connection.DeleteAsync(transaction,

@@ -27,230 +27,24 @@
 // --------------------------------------------------------------------------
 *@
 
+@* <summary>Adapts the shared item selector to AMI authorization and editor state.</summary>
+   <typeparam name="TItem">The AMI relationship record type.</typeparam> *@
 @typeparam TItem
-@implements IDisposable
-@using System.Globalization
-@using Gurux.DLMS.AMI.Shared.DIs
-@inject IServiceProvider Services
+@using Gurux.UI.Components.Selection
 
-<div class="relationship-selector">
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-        @if (ButtonContent != null)
-        {
-            <GXMenuControl ReadOnly="@(Disabled || _changing)">
-                @ButtonContent
-            </GXMenuControl>
-        }
-        <span role="status">@string.Format(CultureInfo.CurrentCulture, Text("RelationshipSelectedCount"), _state?.Count ?? 0)</span>
-    </div>
-    <GXTable TItem="TItem" @ref="_table" Context="item" ItemsProvider="GetItemsAsync"
-             Save="false" Filter="true" Immediate="true" ShowAllUsers="false" ShowRemoved="false"
-             CanEdit="false" Menu="false" SelectionMode="SelectionMode.Multiple" ItemKey="ItemKey"
-             CheckedItems="@SelectedItems()" OnChecked="OnCheckedAsync" OnCheckboxDisabled="CheckboxDisabled"
-             @bind-PageSize="PageSize" @bind-CurrentPage="_currentPage">
-        <FilterContent>
-            <GXFh>
-                <AuthorizeView Roles="@GXRoles.Admin">
-                    <label class="form-check">
-                        <input type="checkbox" class="form-check-input" checked="@_showAllUsers" @onchange="SetAllUsersAsync" />
-                        @Properties.Resources.ShowDataForAllUsers
-                    </label>
-                </AuthorizeView>
-                @FilterContent
-            </GXFh>
-        </FilterContent>
-        <HeaderContent>
-            <th scope="col">@Properties.Resources.Name</th>
-        </HeaderContent>
-        <ItemContent>
-            <td>@ItemContent(item)</td>
-        </ItemContent>
-    </GXTable>
-</div>
-
-@code {
-    /// <summary>Returns the authoritative relationship saved by the containing editor.</summary>
-    [Parameter, EditorRequired]
-    public Func<IList<TItem>> SelectedItems { get; set; } = default!;
-    /// <summary>Extracts the stable persisted identity of a row.</summary>
-    [Parameter, EditorRequired]
-    public Func<TItem, object> ItemKey { get; set; } = default!;
-    /// <summary>Executes the typed, filtered and bounded endpoint query.</summary>
-    [Parameter, EditorRequired]
-    public Func<GXRelationshipQuery<TItem>, ValueTask<ItemsProviderResult<TItem>>> ItemsProvider { get; set; } = default!;
-    /// <summary>Renders the existing record details alongside the checkbox.</summary>
-    [Parameter, EditorRequired]
-    public RenderFragment<TItem> ItemContent { get; set; } = default!;
-    /// <summary>Renders endpoint-specific controls in the table filter row, applying to both result segments.</summary>
-    [Parameter]
-    public RenderFragment? FilterContent { get; set; }
-    /// <summary>Renders the wrapper's bulk-action menu entries inside the shared menu control.</summary>
-    [Parameter]
-    public RenderFragment? ButtonContent { get; set; }
-    /// <summary>Gets or sets whether the containing editor prevents relationship mutation.</summary>
-    [Parameter]
-    public bool Disabled { get; set; }
-    /// <summary>Gets or sets whether callbacks, rather than this component, mutate the relationship.</summary>
-    [Parameter]
-    public bool OwnerMutates { get; set; }
-    /// <summary>Adds records when explicit owner mutation is enabled.</summary>
-    [Parameter]
-    public EventCallback<IEnumerable<TItem>> OnAdded { get; set; }
-    /// <summary>Removes records when explicit owner mutation is enabled.</summary>
-    [Parameter]
-    public EventCallback<IEnumerable<TItem>> OnRemoved { get; set; }
-    /// <summary>Identifies the owning edit model and relationship whose changes enable the Save command.</summary>
-    [Parameter]
-    public FieldIdentifier? RelationshipField { get; set; }
-    /// <summary>Receives the containing form when a standalone collection has no explicit relationship owner.</summary>
-    [CascadingParameter]
-    private EditContext? FormContext { get; set; }
-    /// <summary>Gets or sets the table page size, defaulting to the supported 20-row option and retaining dropdown changes.</summary>
-    [Parameter]
-    public int PageSize { get; set; } = 20;
-    /// <summary>Gets the last accepted combined matching count.</summary>
-    public int TotalCount { get; private set; }
-
-    /// <summary>Owns stable selection identities and the opening ordering snapshot.</summary>
-    private GXRelationshipSelection<TItem>? _state;
-    /// <summary>References the shared table's paging and refresh API.</summary>
-    private GXTable<TItem>? _table;
-    /// <summary>Contains only the currently displayed rows for page-scoped selection.</summary>
-    private TItem[] _rows = [];
-    /// <summary>Records the administrator's explicitly selected all-users query scope.</summary>
-    private bool _showAllUsers;
-    /// <summary>Prevents overlapping user mutations and reentrant owner refreshes.</summary>
-    private bool _changing;
-    /// <summary>Tracks the current page so query changes restart from the beginning.</summary>
-    private int _currentPage;
-    /// <summary>Tracks the last observed selection so opening, paging and filtering do not mark the editor modified.</summary>
-    private HashSet<object> _observedKeys = [];
-
-    /// <summary>Captures the initialized parent collection and loads the first page.</summary>
-    /// <returns>A task completing when the first page has been loaded.</returns>
-    public async Task InitializeAsync()
-    {
-        _state?.Dispose();
-        _state = new GXRelationshipSelection<TItem>(SelectedItems, ItemKey);
-        _state.Initialize();
-        _observedKeys = SelectedItems().Select(ItemKey).ToHashSet();
-        await RefreshDataAsync();
-    }
-
-    /// <summary>Refreshes the query after wrapper filters or explicit bulk operations change.</summary>
-    /// <returns>A task completing when the matching first page has been loaded.</returns>
-    public async Task RefreshDataAsync()
-    {
-        if (_changing || _state == null || _table == null)
-        {
-            return;
-        }
-        NotifyRelationshipChanged();
-        _currentPage = 0;
-        await InvokeAsync(StateHasChanged);
-        await _table.RefreshDataAsync(true);
-    }
-
-    /// <summary>Loads both matching segments and publishes only a noncancelled page.</summary>
-    /// <param name="request">The table's bounded page and cancellation options.</param>
-    /// <returns>The requested records and matching count.</returns>
-    private async ValueTask<ItemsProviderResult<TItem>> GetItemsAsync(GXItemsProviderRequest request)
-    {
-        if (_state == null)
-        {
-            return new([], 0);
-        }
-        var page = await _state.ReadAsync(request.StartIndex, request.Count, false, ItemsProvider,
-            _showAllUsers, request.CancellationToken);
-        request.CancellationToken.ThrowIfCancellationRequested();
-        _rows = page.Items.ToArray();
-        TotalCount = page.TotalItemCount;
-        if (_currentPage > 0 && request.StartIndex >= TotalCount)
-        {
-            _ = InvokeAsync(RefreshDataAsync);
-        }
-        return page;
-    }
-
-    /// <summary>Changes the administrator's endpoint scope and restarts paging.</summary>
-    /// <param name="args">The native checkbox change.</param>
-    /// <returns>A task completing when the new scoped page is loaded.</returns>
-    private async Task SetAllUsersAsync(ChangeEventArgs args)
-    {
-        _showAllUsers = args.Value is true;
-        await RefreshDataAsync();
-    }
-
-    /// <summary>Disables native table selection during owner mutations or when the editor is read-only.</summary>
-    /// <param name="item">The visible item whose checkbox is being rendered.</param>
-    /// <param name="disabled">Whether the row can be changed.</param>
-    /// <param name="check">False because CheckedItems supplies the authoritative checked state.</param>
-    private void CheckboxDisabled(TItem item, out bool disabled, out bool check)
-    {
-        disabled = Disabled || _changing || _state == null;
-        check = false;
-    }
-
-    /// <summary>Applies native checkbox changes only to the displayed rows and restores owner state after a failed callback.</summary>
-    /// <param name="items">The table's complete checked set, including items outside the visible page.</param>
-    /// <returns>The completion of relationship callbacks and checkbox synchronization.</returns>
-    private async Task OnCheckedAsync(IEnumerable<TItem> items)
-    {
-        if (Disabled || _changing || _state == null)
-        {
-            return;
-        }
-        var keys = items.Select(ItemKey).ToHashSet();
-        var removed = _rows.Where(item => _state.IsSelected(item) && !keys.Contains(ItemKey(item))).ToArray();
-        var added = _rows.Where(item => !_state.IsSelected(item) && keys.Contains(ItemKey(item))).ToArray();
-        _changing = true;
-        try
-        {
-            if (removed.Length != 0)
-            {
-                await _state.ChangeAsync(removed, false, OwnerMutates, values => OnRemoved.InvokeAsync(values));
-            }
-            if (added.Length != 0)
-            {
-                await _state.ChangeAsync(added, true, OwnerMutates, values => OnAdded.InvokeAsync(values));
-            }
-        }
-        catch (Exception error)
-        {
-            Services.GetService<IGXNotificationService>()?.ReportError(error);
-        }
-        finally
-        {
-            NotifyRelationshipChanged();
-            _changing = false;
-            await InvokeAsync(StateHasChanged);
-        }
-    }
-
-    /// <summary>Notifies the owning form only after the authoritative selection identities have changed.</summary>
-    private void NotifyRelationshipChanged()
-    {
-        var keys = SelectedItems().Select(ItemKey).ToHashSet();
-        if (_observedKeys.SetEquals(keys))
-        {
-            return;
-        }
-        _observedKeys = keys;
-        if (RelationshipField is { } field)
-        {
-            GXEditContexts.For(field.Model).NotifyFieldChanged(field);
-        }
-        else if (FormContext != null)
-        {
-            FormContext.NotifyFieldChanged(new FieldIdentifier(FormContext.Model, string.Empty));
-        }
-    }
-
-    /// <summary>Resolves selector-specific labels through the existing localization infrastructure.</summary>
-    /// <param name="key">The key in the client's Properties resource file.</param>
-    /// <returns>The text in the current UI culture.</returns>
-    private static string Text(string key) => Properties.Resources.ResourceManager.GetString(key, CultureInfo.CurrentUICulture)!;
-
-    /// <inheritdoc />
-    public void Dispose() => _state?.Dispose();
-}
+<GXItemSelector TItem="TItem" @ref="_selector" AutoInitialize="false"
+                SelectedItems="SelectedItems" ItemKey="ItemKey" ItemsProvider="ItemsProvider"
+                ItemContent="ItemContent" ButtonContent="ButtonContent"
+                Disabled="Disabled" OwnerMutates="OwnerMutates" OnAdded="OnAdded" OnRemoved="OnRemoved"
+                EditContext="SelectionEditContext" RelationshipField="RelationshipField"
+                ShowAllUserData="_showAllUsers" @bind-PageSize="PageSize">
+    <FilterContent>
+        <AuthorizeView Roles="@GXRoles.Admin">
+            <label class="form-check">
+                <input type="checkbox" class="form-check-input" checked="@_showAllUsers" @onchange="SetAllUsersAsync" />
+                @Properties.Resources.ShowDataForAllUsers
+            </label>
+        </AuthorizeView>
+        @FilterContent
+    </FilterContent>
+</GXItemSelector>

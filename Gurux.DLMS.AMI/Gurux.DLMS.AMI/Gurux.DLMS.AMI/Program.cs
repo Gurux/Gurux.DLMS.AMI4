@@ -155,6 +155,9 @@ namespace Gurux.DLMS.AMI
             builder.Services.AddAmiAppearance();
             builder.Services.AddScoped<ModuleLoader>();
             builder.Services.AddSingleton<Gurux.DLMS.AMI.Services.IGXAmiUserExecutionScope, Gurux.DLMS.AMI.Server.Services.GXAmiUserExecutionScope>();
+            builder.Services.AddScoped<Gurux.DLMS.AMI.Services.IGXAmiAtomicOperation, Gurux.DLMS.AMI.Server.Services.GXAmiAtomicOperation>();
+            builder.Services.AddScoped<Gurux.DLMS.AMI.Services.IGXAmiModuleStorage, Gurux.DLMS.AMI.Server.Services.GXAmiModuleStorage>();
+            builder.Services.AddScoped<Gurux.DLMS.AMI.Services.IGXAmiTaskResults, Gurux.DLMS.AMI.Server.Services.GXAmiTaskResults>();
             builder.Services.AddSingleton<Gurux.DLMS.AMI.Services.IGXAmiAgentCapabilities, Gurux.DLMS.AMI.Server.Services.GXAmiAgentCapabilities>();
             builder.Services.AddHostedService<Gurux.DLMS.AMI.Server.Services.GXAgentRegistrationHeartbeat>();
             builder.Services.AddScoped<GXConfirmationService>();
@@ -207,13 +210,11 @@ namespace Gurux.DLMS.AMI
                 };
             });
             }
-            builder.Services.AddAuthorization(options =>
-            {
-                options.DefaultPolicy = new AuthorizationPolicyBuilder()
+            builder.Services.AddAuthorizationBuilder()
+                .SetDefaultPolicy(new AuthorizationPolicyBuilder()
                     .RequireAuthenticatedUser()
-                    .Build();
-                options.AddPolicy("NotBanned", policy => policy.RequireAssertion(ctx => !ctx.User.HasClaim(c => c.Type == "banned" && c.Value == "true")));
-            });
+                    .Build())
+                .AddPolicy("NotBanned", policy => policy.RequireAssertion(ctx => !ctx.User.HasClaim(c => c.Type == "banned" && c.Value == "true")));
             builder.Services.AddSingleton<IGXAmiPolicyRegistry, InMemoryPolicyRegistry>();
             builder.Services.AddSingleton<IAuthorizationPolicyProvider, GXAuthorizationPolicyProvider>();
             builder.Services.AddScoped<IAuthorizationHandler, GXAuthorizationRequirementHandler>();

@@ -1291,6 +1291,7 @@ namespace Gurux.DLMS.AMI.Server.Repository
                         ?? throw new ArgumentException("The task operation is unavailable.");
                     if (task.Ready == null)
                     {
+                        GXTaskResultRules.NormalizeCompletion(task, report);
                         task.Ready = DateTimeOffset.UtcNow;
                         task.Result = report.Result;
                         task.Error = report.Error;
@@ -1469,7 +1470,8 @@ namespace Gurux.DLMS.AMI.Server.Repository
                     task.Start = task.Ready = null;
                     task.Result = null;
                     task.Error = null;
-                    if (!Gurux.DLMS.AMI.Client.Shared.GXProfileReadIntent.IsSerializedIntent(task.Data))
+                    if (!Gurux.DLMS.AMI.Client.Shared.GXProfileReadIntent.IsSerializedIntent(task.Data)
+                        && !Gurux.DLMS.AMI.Services.GXAmiTaskResultContract.TryRead(task.Data, out _))
                         {
                         task.Data = null;
                     }

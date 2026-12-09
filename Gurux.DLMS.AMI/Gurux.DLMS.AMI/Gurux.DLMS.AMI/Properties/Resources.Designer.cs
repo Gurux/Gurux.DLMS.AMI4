@@ -19,7 +19,7 @@ namespace Gurux.DLMS.AMI.Properties {
     // class via a tool like ResGen or Visual Studio.
     // To add or remove a member, edit your .ResX file then rerun ResGen
     // with the /str option, or rebuild your VS project.
-    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("System.Resources.Tools.StronglyTypedResourceBuilder", "18.0.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("System.Resources.Tools.StronglyTypedResourceBuilder", "4.0.0.0")]
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
     [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute()]
     public class Resources {
@@ -28,6 +28,7 @@ namespace Gurux.DLMS.AMI.Properties {
         
         private static global::System.Globalization.CultureInfo resourceCulture;
         
+        ///  <summary>Initializes an accessor for the shared localized application resources.</summary>
         [global::System.Diagnostics.CodeAnalysis.SuppressMessageAttribute("Microsoft.Performance", "CA1811:AvoidUncalledPrivateCode")]
         public Resources() {
         }
@@ -376,6 +377,15 @@ namespace Gurux.DLMS.AMI.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to A shared database connection requires an active atomic operation..
+        /// </summary>
+        public static string AtomicOperationRequired {
+            get {
+                return ResourceManager.GetString("AtomicOperationRequired", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to A user must have a confirmed account before they can sign in..
         /// </summary>
         public static string AUserMustHaveAConfirmedAccountBeforeTheyCanSignIn {
@@ -434,7 +444,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string AuthenticatorEnrollmentHasBeenDisabledByAnAdministratorExistingAuthenticatorLoginsRem {
             get {
-                return ResourceManager.GetString("AuthenticatorEnrollmentHasBeenDisabledByAnAdministratorExistingAuthenticatorLoginsRem", resourceCulture);
+                return ResourceManager.GetString("AuthenticatorEnrollmentHasBeenDisabledByAnAdministratorExistingAuthenticatorLogin" +
+                        "sRem", resourceCulture);
             }
         }
         
@@ -1123,6 +1134,15 @@ namespace Gurux.DLMS.AMI.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The device template cannot be replaced while the device has existing object records..
+        /// </summary>
+        public static string DeviceTemplateAssignmentHasObjects {
+            get {
+                return ResourceManager.GetString("DeviceTemplateAssignmentHasObjects", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Device template group.
         /// </summary>
         public static string DeviceTemplateGroup {
@@ -1172,7 +1192,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string Disabling2FADoesNotChangeTheKeysUsedInAuthenticatorAppsIfYouWishToChangeTheKeyUsedInA {
             get {
-                return ResourceManager.GetString("Disabling2FADoesNotChangeTheKeysUsedInAuthenticatorAppsIfYouWishToChangeTheKeyUsedInA", resourceCulture);
+                return ResourceManager.GetString("Disabling2FADoesNotChangeTheKeysUsedInAuthenticatorAppsIfYouWishToChangeTheKeyUse" +
+                        "dInA", resourceCulture);
             }
         }
         
@@ -1245,6 +1266,16 @@ namespace Gurux.DLMS.AMI.Properties {
         public static string EmailIsAlreadyTaken {
             get {
                 return ResourceManager.GetString("EmailIsAlreadyTaken", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized resource of type System.Byte[].
+        /// </summary>
+        public static byte[] enIcon {
+            get {
+                object obj = ResourceManager.GetObject("enIcon", resourceCulture);
+                return ((byte[])(obj));
             }
         }
         
@@ -1622,7 +1653,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string GeneratingNewRecoveryCodesDoesNotChangeTheKeysUsedInAuthenticatorAppsIfYouWishToChang {
             get {
-                return ResourceManager.GetString("GeneratingNewRecoveryCodesDoesNotChangeTheKeysUsedInAuthenticatorAppsIfYouWishToChang", resourceCulture);
+                return ResourceManager.GetString("GeneratingNewRecoveryCodesDoesNotChangeTheKeysUsedInAuthenticatorAppsIfYouWishToC" +
+                        "hang", resourceCulture);
             }
         }
         
@@ -1793,7 +1825,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string IfYouResetYourAuthenticatorKeyYourAuthenticatorAppWillNotWorkUntilYouReconfigureIt {
             get {
-                return ResourceManager.GetString("IfYouResetYourAuthenticatorKeyYourAuthenticatorAppWillNotWorkUntilYouReconfigureIt", resourceCulture);
+                return ResourceManager.GetString("IfYouResetYourAuthenticatorKeyYourAuthenticatorAppWillNotWorkUntilYouReconfigureI" +
+                        "t", resourceCulture);
             }
         }
         
@@ -1803,6 +1836,15 @@ namespace Gurux.DLMS.AMI.Properties {
         public static string IntoYourTwoFactorAuthenticatorAppSpacesAndCasingDoNotMatter {
             get {
                 return ResourceManager.GetString("IntoYourTwoFactorAuthenticatorAppSpacesAndCasingDoNotMatter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Select an accessible device template and its derived device type for the assignment..
+        /// </summary>
+        public static string InvalidDeviceTemplateAssignment {
+            get {
+                return ResourceManager.GetString("InvalidDeviceTemplateAssignment", resourceCulture);
             }
         }
         
@@ -1928,7 +1970,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string ItCanResultInDisplayingSensitiveInformationFromExceptionsToEndUsersForLocalDebuggingE {
             get {
-                return ResourceManager.GetString("ItCanResultInDisplayingSensitiveInformationFromExceptionsToEndUsersForLocalDebuggingE", resourceCulture);
+                return ResourceManager.GetString("ItCanResultInDisplayingSensitiveInformationFromExceptionsToEndUsersForLocalDebugg" +
+                        "ingE", resourceCulture);
             }
         }
         
@@ -2356,6 +2399,15 @@ namespace Gurux.DLMS.AMI.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The module data was changed or the operation conflicts with an earlier request..
+        /// </summary>
+        public static string ModuleStorageConflict {
+            get {
+                return ResourceManager.GetString("ModuleStorageConflict", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Module updated.
         /// </summary>
         public static string ModuleUpdated {
@@ -2459,7 +2511,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string OnceYouHaveScannedTheQRCodeOrInputTheKeyAboveYourTwoFactorAuthenticationAppWillProvid {
             get {
-                return ResourceManager.GetString("OnceYouHaveScannedTheQRCodeOrInputTheKeyAboveYourTwoFactorAuthenticationAppWillProvid", resourceCulture);
+                return ResourceManager.GetString("OnceYouHaveScannedTheQRCodeOrInputTheKeyAboveYourTwoFactorAuthenticationAppWillPr" +
+                        "ovid", resourceCulture);
             }
         }
         
@@ -2657,7 +2710,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string PleaseEnterAnEmailAddressForThisSiteBelowAndClickTheRegisterButtonToFinishLoggingIn {
             get {
-                return ResourceManager.GetString("PleaseEnterAnEmailAddressForThisSiteBelowAndClickTheRegisterButtonToFinishLoggingIn", resourceCulture);
+                return ResourceManager.GetString("PleaseEnterAnEmailAddressForThisSiteBelowAndClickTheRegisterButtonToFinishLogging" +
+                        "In", resourceCulture);
             }
         }
         
@@ -3152,7 +3206,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string ScanThisCodeWithAPhoneAlreadySignedInToThisAccountEnterTheNumberBelowOnYourPhoneAndAp {
             get {
-                return ResourceManager.GetString("ScanThisCodeWithAPhoneAlreadySignedInToThisAccountEnterTheNumberBelowOnYourPhoneAndAp", resourceCulture);
+                return ResourceManager.GetString("ScanThisCodeWithAPhoneAlreadySignedInToThisAccountEnterTheNumberBelowOnYourPhoneA" +
+                        "ndAp", resourceCulture);
             }
         }
         
@@ -3404,7 +3459,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string SelectPhoneVerificationAndEnterYourPasswordThenScanTheQRCodeAndApproveOnAPhoneAlready {
             get {
-                return ResourceManager.GetString("SelectPhoneVerificationAndEnterYourPasswordThenScanTheQRCodeAndApproveOnAPhoneAlready", resourceCulture);
+                return ResourceManager.GetString("SelectPhoneVerificationAndEnterYourPasswordThenScanTheQRCodeAndApproveOnAPhoneAlr" +
+                        "eady", resourceCulture);
             }
         }
         
@@ -3787,6 +3843,15 @@ namespace Gurux.DLMS.AMI.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The task result has not been committed. Verify the operation outcome before retrying..
+        /// </summary>
+        public static string TaskResultMissing {
+            get {
+                return ResourceManager.GetString("TaskResultMissing", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Tasks.
         /// </summary>
         public static string Tasks {
@@ -3962,7 +4027,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string ThisProcessDisables2FAUntilYouVerifyYourAuthenticatorAppIfYouDoNotCompleteYourAuthent {
             get {
-                return ResourceManager.GetString("ThisProcessDisables2FAUntilYouVerifyYourAuthenticatorAppIfYouDoNotCompleteYourAuthent", resourceCulture);
+                return ResourceManager.GetString("ThisProcessDisables2FAUntilYouVerifyYourAuthenticatorAppIfYouDoNotCompleteYourAut" +
+                        "hent", resourceCulture);
             }
         }
         
@@ -4439,7 +4505,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string YouDoNotHaveALocalUsernamePasswordForThisSiteAddALocalAccountSoYouCanLogInWithoutAnEx {
             get {
-                return ResourceManager.GetString("YouDoNotHaveALocalUsernamePasswordForThisSiteAddALocalAccountSoYouCanLogInWithoutAnEx", resourceCulture);
+                return ResourceManager.GetString("YouDoNotHaveALocalUsernamePasswordForThisSiteAddALocalAccountSoYouCanLogInWithout" +
+                        "AnEx", resourceCulture);
             }
         }
         
@@ -4475,7 +4542,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string YouHaveRequestedToLogInWithARecoveryCodeThisLoginWillNotBeRememberedUntilYouProvideAn {
             get {
-                return ResourceManager.GetString("YouHaveRequestedToLogInWithARecoveryCodeThisLoginWillNotBeRememberedUntilYouProvideAn", resourceCulture);
+                return ResourceManager.GetString("YouHaveRequestedToLogInWithARecoveryCodeThisLoginWillNotBeRememberedUntilYouProvi" +
+                        "deAn", resourceCulture);
             }
         }
         
@@ -4502,7 +4570,8 @@ namespace Gurux.DLMS.AMI.Properties {
         /// </summary>
         public static string YourAccountContainsPersonalDataThatYouHaveGivenUsThisPageAllowsYouToDownloadOrDeleteT {
             get {
-                return ResourceManager.GetString("YourAccountContainsPersonalDataThatYouHaveGivenUsThisPageAllowsYouToDownloadOrDeleteT", resourceCulture);
+                return ResourceManager.GetString("YourAccountContainsPersonalDataThatYouHaveGivenUsThisPageAllowsYouToDownloadOrDel" +
+                        "eteT", resourceCulture);
             }
         }
         

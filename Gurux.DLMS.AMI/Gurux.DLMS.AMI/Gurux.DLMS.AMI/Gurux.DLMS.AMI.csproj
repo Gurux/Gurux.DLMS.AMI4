@@ -1,9 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk.Web">
-
     <PropertyGroup>
         <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
-        <AmiAspNetCoreVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.0</AmiAspNetCoreVersion>
-        <AmiAspNetCoreVersion Condition="'$(TargetFramework)' == 'net10.0'">10.0.14</AmiAspNetCoreVersion>
         <!-- Installed runtime modules are loaded separately, including their static assets. -->
         <DefaultItemExcludes>$(DefaultItemExcludes);Modules/**;Tests/**</DefaultItemExcludes>
         <Nullable>enable</Nullable>
@@ -16,24 +13,44 @@
         <Version Condition=" '$(BUILD_BUILDNUMBER)' != '' ">$(BUILD_BUILDNUMBER)</Version>
     </PropertyGroup>
     <ItemGroup>
-        <PackageReference Include="Gurux.DLMS.AMI.Services" Version="4.1.2612.701" />
-        <PackageReference Include="Gurux.Service" Version="3.0.2611.501" />
+        <PackageReference Include="Gurux.DLMS.AMI.Services" Version="4.1.2612.901" />
+        <PackageReference Include="Gurux.Service" Version="3.0.2612.801" />
         <PackageReference Include="YamlDotNet" Version="18.1.1" />
         <ProjectReference Include="..\Gurux.DLMS.AMI.Client\Gurux.DLMS.AMI.Client.csproj" />
-        <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(AmiAspNetCoreVersion)" />
-        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="$(AmiAspNetCoreVersion)" />
+    </ItemGroup>
+
+    <!-- ASP.NET versions are managed per target framework. Exclude them from NuGet
+         Update All, which otherwise attempts to apply the .NET 11 version to .NET 10.
+         Update these explicit versions here when upgrading each target framework. -->
+    <ItemGroup>
         <!-- EF Core integration must remain on version 10 for net10.0 and the current database providers. -->
-        <PackageReference Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" Version="10.0.15" />
-        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="[10.0.14,11.0.0)" />
+        <PackageReference Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" Version="10.0.15" IsImplicitlyDefined="true" />
         <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="[10.0.15,11.0.0)" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="[10.0.15,11.0.0)" />
         <PackageReference Include="Microsoft.IO.RecyclableMemoryStream" Version="4.0.1" />
         <PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.23.0" />
         <PackageReference Include="MySql.EntityFrameworkCore" Version="10.0.12" />
-        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
-        <PackageReference Include="Oracle.EntityFrameworkCore" Version="10.23.26400" />
-        <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
+        <PackageReference Include="Oracle.EntityFrameworkCore" Version="10.23.26400" IsImplicitlyDefined="true"/>
+        <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.0" IsImplicitlyDefined="true"/>
+    </ItemGroup>
+
+    <!-- ASP.NET versions are managed per target framework. Exclude them from NuGet
+         Update All, which otherwise attempts to apply the .NET 11 version to .NET 10.
+         Update these explicit versions here when upgrading each target framework. -->
+    <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+        <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" IsImplicitlyDefined="true"/>
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="11.0.0" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.14" IsImplicitlyDefined="true"/>
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" IsImplicitlyDefined="true"/>
+        <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" IsImplicitlyDefined="true"/>
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" IsImplicitlyDefined="true"/>
+    </ItemGroup>
+    <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+        <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" IsImplicitlyDefined="true"/>
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.15" IsImplicitlyDefined="true"/>
+        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.14" IsImplicitlyDefined="true"/>
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" IsImplicitlyDefined="true"/>
+        <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" IsImplicitlyDefined="true"/>
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" IsImplicitlyDefined="true"/>
     </ItemGroup>
 
     <ItemGroup>

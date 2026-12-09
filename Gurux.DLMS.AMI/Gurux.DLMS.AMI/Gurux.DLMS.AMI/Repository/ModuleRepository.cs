@@ -107,6 +107,7 @@ namespace Gurux.DLMS.AMI.Server.Repository
         /// <param name="module">Persisted module record supplying identity, configuration, and assembly metadata.</param>
         private void SetRuntimeSnapshot(GXModule module)
         {
+            module.Properties?.RemoveAll(p => GXModuleSettings.IsDataProperty(p.Name));
             var state = _serviceProvider.GetRequiredService<Server.Module.GXModuleRuntime>().GetState(module.Id);
             module.RuntimeState = state.HasValue ? (byte)state.Value : null;
         }

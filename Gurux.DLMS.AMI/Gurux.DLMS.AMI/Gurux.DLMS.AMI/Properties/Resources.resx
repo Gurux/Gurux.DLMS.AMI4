@@ -1624,4 +1624,9 @@
   <data name="CommunityProfileRejectedWithReason" xml:space="preserve">
     <value>The community server rejected the device profile (HTTP 400): {0}</value>
   </data>
+  <data name="TaskResultMissing" xml:space="preserve"><value>The task result has not been committed. Verify the operation outcome before retrying.</value></data>
+  <data name="AtomicOperationRequired" xml:space="preserve"><value>A shared database connection requires an active atomic operation.</value></data>
+  <data name="InvalidDeviceTemplateAssignment" xml:space="preserve"><value>Select an accessible device template and its derived device type for the assignment.</value></data>
+  <data name="DeviceTemplateAssignmentHasObjects" xml:space="preserve"><value>The device template cannot be replaced while the device has existing object records.</value></data>
+  <data name="ModuleStorageConflict" xml:space="preserve"><value>The module data was changed or the operation conflicts with an earlier request.</value></data>
 </root>

@@ -25,12 +25,14 @@
 // SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
 // --------------------------------------------------------------------------
 
+using Gurux.DLMS.AMI.Services;
 using Gurux.DLMS.AMI.Services.Database;
 using Gurux.DLMS.AMI.Module.Enums;
 using Gurux.DLMS.AMI.Shared.Enums;
 
 using Gurux.DLMS.AMI.Module;
 using Gurux.DLMS.AMI.Shared;
+using Gurux.DLMS.AMI.Shared.DTOs.Module;
 using Gurux.Service.Orm;
 using Gurux.DLMS.AMI.Server.Internal;
 namespace Gurux.DLMS.AMI.Server.Module;
@@ -39,11 +41,17 @@ namespace Gurux.DLMS.AMI.Server.Module;
 /// <param name="database">The database.</param>
 public sealed class GXModuleDataCleanup(IGXDatabase database)
 {
-    static List<GXModuleTableOwnership> Select(List<GXModuleTableOwnership> owners, AmiModuleUninstallOptions options) => [.. owners.Where(o => options.Mode == ModuleDataRemoval.DeleteDataAndTables || o.Kind == AmiModuleTableKind.Data)];
+    /// <summary>Selects owned tables included in the requested removal scope.</summary>
+    /// <param name="owners">Persisted table ownership declarations.</param>
+    /// <param name="options">Requested data and schema removal scope.</param>
+    /// <returns>Tables whose contents or schemas must be removed.</returns>
+    private static List<GXModuleTableOwnership> Select(List<GXModuleTableOwnership> owners, AmiModuleUninstallOptions options) => [.. owners.Where(o => options.Mode == ModuleDataRemoval.DeleteDataAndTables || o.Kind == AmiModuleTableKind.Data)];
+
     /// <summary>Performs the validate operation.</summary>
     /// <param name="moduleId">The module id.</param>
     /// <param name="options">The options.</param>
     /// <param name="token">Token used to cancel the operation.</param>
+    /// <returns>Completes once the requested cleanup has been validated.</returns>
     public async Task ValidateAsync(string moduleId, AmiModuleUninstallOptions options, CancellationToken token)
     {
         options.Validate();
@@ -66,6 +74,7 @@ public sealed class GXModuleDataCleanup(IGXDatabase database)
     /// <param name="moduleId">The module id.</param>
     /// <param name="options">The options.</param>
     /// <param name="token">Token used to cancel the operation.</param>
+    /// <returns>Completes after the selected module data has been removed atomically.</returns>
     public async Task ExecuteAsync(string moduleId, AmiModuleUninstallOptions options, CancellationToken token)
     {
         options.Validate();
@@ -79,6 +88,19 @@ public sealed class GXModuleDataCleanup(IGXDatabase database)
         // One transaction also makes SQLite/SQL Server table drops rollback on errors.
         using var transaction = db.Connection.BeginTransaction(System.Data.IsolationLevel.Serializable);
         await GXNotificationSourceStorage.DeleteModuleAsync(db, transaction, moduleId, token);
+        if (options.Mode == ModuleDataRemoval.DeleteDataAndTables)
+        {
+            var schema = new Gurux.Service.Orm.Model.GXSchemaManager(db);
+            if (schema.TableExist(transaction, typeof(GXModuleOperation)))
+            {
+                await db.DeleteAsync(transaction, GXDeleteArgs.Delete<GXModuleOperation>(item => item.ModuleId == moduleId), token);
+            }
+            if (schema.TableExist(transaction, typeof(GXModuleProperty)))
+            {
+                await db.DeleteAsync(transaction, GXDeleteArgs.Delete<GXModuleProperty>(item => item.Module == new GXModule(moduleId)
+                    && item.Name!.StartsWith(GXModuleSettings.DataPropertyPrefix)), token);
+            }
+        }
         if (selected.Count == 0)
         {
             transaction.Commit();
