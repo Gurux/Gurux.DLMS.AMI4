@@ -32,16 +32,32 @@ namespace Gurux.DLMS.AMI.Shared.DTOs.Module;
 /// <summary>Converts named properties to the JSON settings consumed by modules.</summary>
 public static class GXModuleSettings
 {
-    /// <summary>Builds a JSON object from the active properties; values contain JSON fragments.</summary>
+    /// <summary>Property namespace reserved for encrypted host-managed module data.</summary>
+    public const string DataPropertyPrefix = "$data.";
+
+    /// <summary>Tests whether a property must be preserved outside ordinary configuration edits.</summary>
+    /// <param name="name">Persisted property name.</param>
+    /// <returns>True when the property belongs to the protected module data namespace.</returns>
+    public static bool IsDataProperty(string? name)
+    {
+        return name?.StartsWith(DataPropertyPrefix, StringComparison.Ordinal) == true;
+    }
+
+    /// <summary>Builds configuration JSON from active ordinary properties, excluding protected module data.</summary>
     /// <param name="module">Module whose active named properties are converted to settings.</param>
     /// <returns>A JSON object string, or null when the property list has not been loaded or assigned.</returns>
     /// <exception cref="System.Text.Json.JsonException">An active property value is not a valid JSON fragment.</exception>
     public static string? GetSettings(this GXModule module)
     {
-        if (module.Properties == null) return null;
+        if (module.Properties == null)
+        {
+            return null;
+        }
         var settings = new JsonObject();
-        foreach (var property in module.Properties.Where(p => p.Removed == null && p.Name != null))
+        foreach (var property in module.Properties.Where(p => p.Removed == null && p.Name != null && !IsDataProperty(p.Name)))
+        {
             settings[property.Name!] = property.Value == null ? null : JsonNode.Parse(property.Value);
+        }
         return settings.ToJsonString();
     }
 
@@ -60,7 +76,7 @@ public static class GXModuleSettings
     /// <summary>Replaces settings while retaining identifiers and concurrency tokens for matching properties.</summary>
     /// <param name="module">Module whose property list is replaced.</param>
     /// <param name="value">A JSON object, or null or whitespace to clear the property list.</param>
-    /// <remarks>Matching active records are reused by name. Names absent from the configuration are omitted from the replacement list.</remarks>
+    /// <remarks>Matching active records are reused by name. Omitted configuration properties are removed; protected module data is retained and cannot be supplied through configuration JSON.</remarks>
     /// <exception cref="ArgumentException">The configuration is valid JSON but is not an object.</exception>
     /// <exception cref="System.Text.Json.JsonException">The configuration is not valid JSON.</exception>
     public static void SetSettings(this GXModule module, string? value)
@@ -68,12 +84,12 @@ public static class GXModuleSettings
         var settings = string.IsNullOrWhiteSpace(value) ? new JsonObject() :
             JsonNode.Parse(value) as JsonObject ?? throw new ArgumentException("Module settings must be a JSON object.", nameof(value));
         var previous = module.Properties ?? [];
-        module.Properties = settings.Select(pair =>
+        module.Properties = settings.Where(pair => !IsDataProperty(pair.Key)).Select(pair =>
         {
             var property = previous.FirstOrDefault(p => p.Name == pair.Key && p.Removed == null)
                 ?? new GXModuleProperty { Name = pair.Key };
             property.Value = pair.Value?.ToJsonString();
             return property;
-        }).ToList();
+        }).Concat(previous.Where(p => IsDataProperty(p.Name))).ToList();
     }
 }

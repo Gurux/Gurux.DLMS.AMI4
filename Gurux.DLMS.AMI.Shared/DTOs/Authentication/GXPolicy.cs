@@ -51,7 +51,8 @@ namespace Gurux.DLMS.AMI.Shared.DTOs.Authentication
         [IsRequired]
         public Guid Id { get; set; }
 
-        private string name = string.Empty;
+        /// <summary>Stores the stable policy identifier used to update the normalized lookup key.</summary>
+        private string _name = string.Empty;
 
         /// <summary>
         /// Stable application identifier of the policy. It cannot be renamed after creation.
@@ -64,10 +65,10 @@ namespace Gurux.DLMS.AMI.Shared.DTOs.Authentication
         [IsRequired]
         public string Name
         {
-            get => name;
+            get => _name;
             set
             {
-                name = value;
+                _name = value;
                 NormalizedName = value?.ToUpperInvariant() ?? string.Empty;
             }
         }
@@ -197,17 +198,17 @@ namespace Gurux.DLMS.AMI.Shared.DTOs.Authentication
         {
             if (string.IsNullOrWhiteSpace(Name) || Name != Name.Trim())
             {
-                yield return new ValidationResult("Policy Name must be a nonempty identifier without surrounding whitespace.", [nameof(Name)]);
+                yield return new ValidationResult(Properties.Resources.PolicyNameMustBeIdentifier, [nameof(Name)]);
             }
 
             if (!Enum.IsDefined(RequirementOperator))
             {
-                yield return new ValidationResult("Unsupported policy requirement operator.", [nameof(RequirementOperator)]);
+                yield return new ValidationResult(Properties.Resources.UnsupportedPolicyRequirementOperator, [nameof(RequirementOperator)]);
             }
 
             if (Requirements?.Count > 1 && Requirements.Any(r => r.Type == PolicyRequirementType.AuthenticatedUser))
             {
-                yield return new ValidationResult("Use RequireAuthenticatedUser for authentication alongside permission requirements.", [nameof(Requirements)]);
+                yield return new ValidationResult(Properties.Resources.UseRequireAuthenticatedUser, [nameof(Requirements)]);
             }
         }
     }

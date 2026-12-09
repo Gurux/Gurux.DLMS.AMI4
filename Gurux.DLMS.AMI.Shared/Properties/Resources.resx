@@ -138,4 +138,13 @@
   <data name="Name" xml:space="preserve">
     <value>Name</value>
   </data>
+  <data name="PolicyNameMustBeIdentifier" xml:space="preserve">
+    <value>Policy Name must be a nonempty identifier without surrounding whitespace.</value>
+  </data>
+  <data name="UnsupportedPolicyRequirementOperator" xml:space="preserve">
+    <value>Unsupported policy requirement operator.</value>
+  </data>
+  <data name="UseRequireAuthenticatedUser" xml:space="preserve">
+    <value>Use RequireAuthenticatedUser for authentication alongside permission requirements.</value>
+  </data>
 </root>

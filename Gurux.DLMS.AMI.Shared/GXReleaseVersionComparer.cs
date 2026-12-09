@@ -37,7 +37,8 @@ public sealed partial class GXReleaseVersionComparer : IComparer<string?>
     [System.ComponentModel.Description("Gets the shared release version comparer.")]
     public static GXReleaseVersionComparer Instance { get; } = new();
 
-    static readonly Regex Pattern = MyRegex();
+    /// <summary>Cached parser for release version components and optional metadata.</summary>
+    static readonly Regex _pattern = MyRegex();
 
     /// <summary>Attempts to normalize a release version, padding missing core components and preserving prerelease and build metadata.</summary>
     /// <param name="value">Version text, optionally prefixed by v or V.</param>
@@ -52,7 +53,7 @@ public sealed partial class GXReleaseVersionComparer : IComparer<string?>
             return false;
         }
 
-        var m = Pattern.Match(value.Trim());
+        var m = _pattern.Match(value.Trim());
         if (!m.Success)
         {
             return false;
@@ -110,8 +111,8 @@ public sealed partial class GXReleaseVersionComparer : IComparer<string?>
             return 1;
         }
 
-        var am = Pattern.Match(a);
-        var bm = Pattern.Match(b);
+        var am = _pattern.Match(a);
+        var bm = _pattern.Match(b);
         var ac = am.Groups["core"].Value.Split('.').Select(uint.Parse).ToArray();
         var bc = bm.Groups["core"].Value.Split('.').Select(uint.Parse).ToArray();
         for (var i = 0; i < 4; i++)
