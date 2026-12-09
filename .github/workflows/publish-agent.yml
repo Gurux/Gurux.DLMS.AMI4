@@ -49,7 +49,9 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: |
+            10.0.x
+            11.0.x
       - name: Test package, launchers and payload preparation on Linux
         shell: pwsh
         run: |
@@ -78,7 +80,9 @@ jobs:
         run: .github/tests/source-release.tests.ps1
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: |
+            10.0.x
+            11.0.x
       - name: Test release automation and packaging
         run: |
           & .github/tests/agent-release.tests.ps1
@@ -105,7 +109,7 @@ jobs:
           $publishDir = Join-Path $env:RUNNER_TEMP "ami-agent-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           $updaterPayload = Join-Path $env:RUNNER_TEMP "ami-updater-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           & .github/scripts/prepare-agent-updater.ps1 -OutputDirectory $updaterPayload -Version $env:UPDATER_TOOL_VERSION
-          dotnet publish Gurux.DLMS.AMI.Agent/Gurux.DLMS.AMI.Agent.csproj --configuration Release --output $publishDir `
+          dotnet publish Gurux.DLMS.AMI.Agent/Gurux.DLMS.AMI.Agent.csproj --configuration Release --framework net10.0 --output $publishDir `
             --self-contained false '-p:UseAppHost=false' '-p:GeneratePackageOnBuild=false' `
             "-p:Version=$($release.version)" '-p:ContinuousIntegrationBuild=true' `
             "-p:UpdaterPayloadDirectory=$updaterPayload" `
