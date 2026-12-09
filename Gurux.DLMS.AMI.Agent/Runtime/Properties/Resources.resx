@@ -134,4 +134,8 @@
   </data>
   <data name="ProfileMetadataUnavailable" xml:space="preserve"><value>Cached metadata for profile attribute {0} is unavailable.</value></data>
   <data name="ProfileBufferReadIncomplete" xml:space="preserve"><value>The complete profile buffer could not be read from the meter.</value></data>
+  <data name="TaskResultContractRequired" xml:space="preserve"><value>The task requires a valid module result contract.</value></data>
+  <data name="ClockVerificationFailed" xml:space="preserve"><value>The clock update could not be verified. Check the meter clock before retrying.</value></data>
+  <data name="RefreshClaimRequired" xml:space="preserve"><value>A claimed Refresh task requires a device template.</value></data>
+  <data name="RefreshNoObjects" xml:space="preserve"><value>The association view contains no supported objects.</value></data>
 </root>

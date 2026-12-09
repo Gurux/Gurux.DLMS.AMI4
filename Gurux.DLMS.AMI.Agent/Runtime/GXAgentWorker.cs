@@ -537,6 +537,11 @@ namespace Gurux.DLMS.AMI.Agent.Worker
         /// <remarks>Whole-device and whole-object reads omit static or unreadable attributes and standalone Profile Generic capture-object reads. Explicit attribute tasks and required buffer metadata remain supported.</remarks>
         private async System.Threading.Tasks.Task ExecuteTasksCore(GXDevice dev, GXDLMSReader reader, GXDLMSSecureClient cl, GXTask task, CancellationToken token)
         {
+            if (task.TaskType == TaskType.Refresh)
+            {
+                await ExecuteRefreshAsync(dev, reader, cl, task, token);
+                return;
+            }
             if (IsConfidentialAction(task, out _, out _))
             {
                 await ExecuteConfidentialActionAsync(dev, reader, cl, task, token);
@@ -586,6 +591,12 @@ namespace Gurux.DLMS.AMI.Agent.Worker
                 throw new ArgumentException($"Invalid object for task {task.Id}: object={task.Object?.Id}, " +
                     $"template={task.Object?.Template?.Id}, attribute={task.Attribute?.Id}, " +
                     $"attributeObject={task.Attribute?.Object?.Id}, attributeTemplate={task.Attribute?.Object?.Template?.Id}, device={task.Device?.Id}.");
+            }
+            if (Gurux.DLMS.AMI.Services.GXAmiTaskResultContract.TryRead(task.Data, out var resultContract)
+                && resultContract.Id == GXClockSynchronization.ContractId)
+            {
+                await ExecuteClockSynchronizationAsync(reader, cl, task, obj, resultContract, token);
+                return;
             }
             if (task.TaskType == TaskType.Write)
             {
