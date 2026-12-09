@@ -14,7 +14,7 @@
         <PackageReference Include="Gurux.DLMS.AMI.Module" Version="5.0.2612.901" />
         <PackageReference Include="Gurux.DLMS" Version="9.0.2612.701" />
         <PackageReference Include="Gurux.DLMS.AMI.Http" Version="4.1.2612.901" />
-        <PackageReference Include="Gurux.DLMS.AMI.Script" Version="4.1.2612.901" />
+        <PackageReference Include="Gurux.DLMS.AMI.Script" Version="4.1.2612.902" />
         <PackageReference Include="Gurux.UI.Components" Version="4.0.2612.901" />
         <PackageReference Include="Gurux.DLMS.UI.Components" Version="1.0.2612.901" />
         <PackageReference Include="Gurux.Net" Version="9.0.2611.1802" />
