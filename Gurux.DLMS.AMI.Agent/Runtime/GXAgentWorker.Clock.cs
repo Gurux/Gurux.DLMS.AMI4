@@ -53,10 +53,12 @@ public partial class GXAgentWorker
         {
             throw new InvalidOperationException(Properties.Resources.ResourceManager.GetString("TaskResultContractRequired"));
         }
-        var zoneId = arguments.GetProperty("timeZoneId").GetString()!;
-        var tolerance = arguments.GetProperty("toleranceSeconds").GetInt32();
+        var modern = contract.Id == GXAmiClockSynchronizationOptions.ContractId
+            ? GXAmiClockSynchronizationOptions.Read(arguments) : null;
+        var zoneId = modern?.TimeZoneId ?? arguments.GetProperty("timeZoneId").GetString()!;
+        var tolerance = modern?.Tolerance ?? TimeSpan.FromSeconds(arguments.GetProperty("toleranceSeconds").GetInt32());
         _ = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
-        if (tolerance is < 1 or > 300)
+        if (tolerance <= TimeSpan.Zero || modern == null && tolerance > TimeSpan.FromMinutes(5))
         {
             throw new InvalidOperationException(Properties.Resources.ResourceManager.GetString("TaskResultContractRequired"));
         }

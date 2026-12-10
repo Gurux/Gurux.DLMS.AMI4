@@ -593,7 +593,8 @@ namespace Gurux.DLMS.AMI.Agent.Worker
                     $"attributeObject={task.Attribute?.Object?.Id}, attributeTemplate={task.Attribute?.Object?.Template?.Id}, device={task.Device?.Id}.");
             }
             if (Gurux.DLMS.AMI.Services.GXAmiTaskResultContract.TryRead(task.Data, out var resultContract)
-                && resultContract.Id == GXClockSynchronization.ContractId)
+                && (resultContract.Id == GXClockSynchronization.ContractId
+                    || resultContract.Id == Gurux.DLMS.AMI.Services.GXAmiClockSynchronizationOptions.ContractId))
             {
                 await ExecuteClockSynchronizationAsync(reader, cl, task, obj, resultContract, token);
                 return;
@@ -757,8 +758,18 @@ namespace Gurux.DLMS.AMI.Agent.Worker
             try
             {
                 action.CancellationToken.ThrowIfCancellationRequested();
-                var result = await ReadMeterCore(action, listenerSettings);
-                outcome = action.Tasks.Any(t => !string.IsNullOrEmpty(t.Error)) ? "error" : "success";
+                GXDevice? result = null;
+                var observed = new List<GXTask>();
+                do
+                {
+                    var completed = await ReadMeterCore(action, listenerSettings);
+                    result = completed.Device ?? result;
+                    observed.AddRange(action.Tasks);
+                    action.Tasks = completed.Deferred;
+                }
+                while (action.Tasks.Any());
+                action.Tasks = observed.DistinctBy(task => (task.Id, task.Start)).ToArray();
+                outcome = action.Tasks.Any(task => !string.IsNullOrEmpty(task.Error)) ? "error" : "success";
                 return result;
             }
             catch (OperationCanceledException)
@@ -800,8 +811,8 @@ namespace Gurux.DLMS.AMI.Agent.Worker
         /// <summary>Connects to the device and processes its admitted task session.</summary>
         /// <param name="action">Queued device work or repository action being processed.</param>
         /// <param name="listenerSettings">Transport settings associated with the accepted connection.</param>
-        /// <returns>The device resolved and processed by the connection, or null if unresolved.</returns>
-        private async Task<GXDevice?> ReadMeterCore(GXActionBlock action,
+        /// <returns>The processed device and tasks requiring a separate association.</returns>
+        private async Task<(GXDevice? Device, GXTask[] Deferred)> ReadMeterCore(GXActionBlock action,
             ListenerSettings? listenerSettings = null)
         {
             using var passwordChange = new PasswordChangeLease();
@@ -812,6 +823,11 @@ namespace Gurux.DLMS.AMI.Agent.Worker
             GXDLMSReader? reader = null;
             IEnumerable<GXTask> tasks = [.. action.Tasks.OrderBy(t => IsPasswordChange(t, out _) ? 0 : 1)];
             GXTask firstTask = tasks.First();
+            var connectionKey = GXClockSynchronization.ConnectionKey(firstTask);
+            var partition = GXClockSynchronization.PartitionTasks(tasks);
+            var deferred = partition.Deferred.ToList();
+            tasks = partition.Selected;
+            var initialTasks = tasks.Select(task => (task.Id, task.Start)).ToHashSet();
             GXDevice dev;
             GetDeviceResponse? ret;
             try
@@ -830,6 +846,14 @@ namespace Gurux.DLMS.AMI.Agent.Worker
                     passwordSettings.Password = passwordChange.Work.State == "Writing" ? passwordChange.Work.NewPassword : passwordChange.Work.CurrentPassword;
                     passwordChange.Work.Device.Settings = JsonSerializer.Serialize(passwordSettings);
                     ret = new GetDeviceResponse { Item = passwordChange.Work.Device };
+                }
+                else if (connectionKey != Guid.Empty)
+                {
+                    ret = await Client.PostAsJson<GetDeviceResponse>("/api/Task/ClockConnection", new Gurux.DLMS.AMI.Services.GXAmiTaskClaim
+                    {
+                        TaskId = firstTask.Id, AgentId = RuntimeOptions.Id,
+                        Start = firstTask.Start ?? throw new InvalidOperationException(Properties.Resources.ResourceManager.GetString("TaskResultContractRequired"))
+                    }, action.CancellationToken);
                 }
                 else
                 {
@@ -855,12 +879,12 @@ namespace Gurux.DLMS.AMI.Agent.Worker
                     _logger.LogError("{Message}", DateTime.Now + "\t" + ex.Message);
                 }
                 action.NewTask?.Set();
-                return null;
+                return (null, deferred.ToArray());
             }
             bool ownsMedia = media == null;
             var session = new MeterTaskSession();
             session.Add(tasks);
-            action.Tasks = session.Tasks();
+            action.Tasks = session.Tasks().Concat(deferred);
             bool registered = false;
             try
             {
@@ -869,7 +893,7 @@ namespace Gurux.DLMS.AMI.Agent.Worker
                     registered = await RegisterMeterSessionAsync(dev.Id, session, action.CancellationToken);
                     if (!registered)
                     {
-                        return dev;
+                        return (dev, deferred.ToArray());
                     }
                     if (media == null)
                     {
@@ -943,20 +967,7 @@ namespace Gurux.DLMS.AMI.Agent.Worker
                         {
                             if (it.InterfaceType == listenerSettings.Interface)
                             {
-                                settings.InterfaceType = it.InterfaceType;
-                                templateSettings.ClientAddress = settings.ClientAddress = it.ClientAddress;
-                                settings.LogicalAddress = it.LogicalAddress;
-                                if (settings.HDLCAddressing != (int)ManufacturerSettings.HDLCAddressType.SerialNumber)
-                                {
-                                    settings.PhysicalAddress = it.PhysicalAddress;
-                                }
-                                else if (settings.HDLCAddressing == (int)ManufacturerSettings.HDLCAddressType.SerialNumber &&
-                                    settings.PhysicalAddress == 0)
-                                {
-                                    //If serial number is not given.
-                                    settings.HDLCAddressing = (int)ManufacturerSettings.HDLCAddressType.Default;
-                                    settings.PhysicalAddress = it.PhysicalAddress;
-                                }
+                                GXClockSynchronization.ApplyConnectionProfile(settings, templateSettings, it, connectionKey != Guid.Empty);
                                 break;
                             }
                         }
@@ -967,19 +978,7 @@ namespace Gurux.DLMS.AMI.Agent.Worker
                         {
                             if (it.InterfaceType == settings.InterfaceType)
                             {
-                                templateSettings.ClientAddress = settings.ClientAddress = it.ClientAddress;
-                                settings.LogicalAddress = it.LogicalAddress;
-                                if (settings.HDLCAddressing != (int)ManufacturerSettings.HDLCAddressType.SerialNumber)
-                                {
-                                    settings.PhysicalAddress = it.PhysicalAddress;
-                                }
-                                else if (settings.HDLCAddressing == (int)ManufacturerSettings.HDLCAddressType.SerialNumber &&
-                                    settings.PhysicalAddress == 0)
-                                {
-                                    //If serial number is not given.
-                                    settings.HDLCAddressing = (int)ManufacturerSettings.HDLCAddressType.Default;
-                                    settings.PhysicalAddress = it.PhysicalAddress;
-                                }
+                                GXClockSynchronization.ApplyConnectionProfile(settings, templateSettings, it, connectionKey != Guid.Empty);
                                 break;
                             }
                         }
@@ -1072,11 +1071,17 @@ namespace Gurux.DLMS.AMI.Agent.Worker
                     {
                         await ReportDeviceException(dev, ex, "Failed to establish the connection.");
                     }
-                    return dev;
+                    return (dev, deferred.ToArray());
                 }
                 while (session.Pending.TryDequeue(out var task))
                 {
                     action.CancellationToken.ThrowIfCancellationRequested();
+                    if (GXClockSynchronization.ConnectionKey(task) != connectionKey
+                        || deferred.Count != 0 && !initialTasks.Contains((task.Id, task.Start)))
+                    {
+                        deferred.Add(task);
+                        break;
+                    }
                     long taskStarted = Stopwatch.GetTimestamp();
                     string taskOutcome = "error";
                     try
@@ -1102,15 +1107,27 @@ namespace Gurux.DLMS.AMI.Agent.Worker
                             pending.Ready = DateTimeOffset.UtcNow;
                         }
                         await ReportDone(blocked);
-                        return dev;
+                        return (dev, deferred.ToArray());
                     }
-                    await CheckConnectedMeterTasksAsync(dev.Id, session, action, listenerSettings != null);
+                    if (deferred.Count == 0)
+                    {
+                        await CheckConnectedMeterTasksAsync(dev.Id, session, action, listenerSettings != null);
+                    }
+                }
+                _ = await SealMeterSessionAsync(session);
+                while (session.Pending.TryDequeue(out var pending))
+                {
+                    deferred.Add(pending);
                 }
             }
             finally
             {
                 try
                 {
+                    if (!ownsMedia && reader != null && deferred.Count != 0)
+                    {
+                        reader.Disconnect(false);
+                    }
                     if (ownsMedia && media != null)
                     {
                         try
@@ -1136,7 +1153,7 @@ namespace Gurux.DLMS.AMI.Agent.Worker
                     action.NewTask?.Set();
                 }
             }
-            return dev;
+            return (dev, deferred.ToArray());
         }
 
         /// <summary>Creates the secure DLMS client using the device addressing and authentication settings.</summary>

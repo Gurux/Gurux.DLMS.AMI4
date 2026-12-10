@@ -61,7 +61,7 @@ public partial class GXAgentWorker
         if (_hubConnection?.State == HubConnectionState.Connected)
         {
             await _hubConnection.InvokeAsync("RegisterCapabilities", RuntimeOptions.Id,
-                new Dictionary<string, int> { ["ConfidentialAction"] = 1, ["dlms.association-view.refresh"] = 2, ["dlms.clock.synchronize"] = 1 }, _cancellationToken);
+                new Dictionary<string, int> { ["ConfidentialAction"] = 1, ["dlms.association-view.refresh"] = 2, ["dlms.clock.synchronize"] = 2 }, _cancellationToken);
         }
     }
 }
