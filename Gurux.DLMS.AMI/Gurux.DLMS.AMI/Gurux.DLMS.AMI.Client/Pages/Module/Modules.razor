@@ -92,7 +92,7 @@
         </div>
     </EditForm>
 }
-<label><input type="checkbox" @bind="_includePrereleases" @bind:after="ChannelChangedAsync" /> Show prereleases</label>
+<label><input type="checkbox" @bind="_includePrereleases" @bind:after="ChannelChangedAsync" /> @Properties.Resources.ShowPrereleases</label>
 @if (_interactive)
 {
     <div class="module-table">
@@ -116,7 +116,11 @@
                 <input class="form-control" type="text" placeholder="@Properties.Resources.FilterByAvailableVersion"
                        @onchange="@((ChangeEventArgs e) => _filter.AvailableVersion = Convert.ToString(e.Value))" />
             </GXFh>
-            <GXFh Id="Status"></GXFh>
+            <GXFh Id="Status">
+                <GXInputDropdown TValue="ModuleInstallationFilter" class="form-select" Value="@_installationFilter"
+                                 ValueChanged="InstallationChangedAsync" Items="@(Enum.GetValues<ModuleInstallationFilter>())"
+                                 Formatter="InstallationFilterLabel" aria-label="@Properties.Resources.FilterByInstallation" RememberValue="false" />
+            </GXFh>
             <GXFh Id="Enabled">
                 <GXInputDropdown TValue="EnabledChoice" class="form-select" Value="@(new EnabledChoice(_filter.Enabled))" ValueChanged="@(value => _filter.Enabled = value.Value)" Items="@(new[] { new EnabledChoice(null), new EnabledChoice(true), new EnabledChoice(false) })" Formatter="@(value => value.Value == null ? Properties.Resources.All : value.Value.Value ? Properties.Resources.Enabled : Properties.Resources.Disabled)" aria-label="@Properties.Resources.FilterByEnabled" RememberValue="false" />
             </GXFh>
@@ -193,14 +197,25 @@
 <ModuleAnonymousAccessDialog @ref="_anonymousAccessDialog" />
 <br />
 @code {
+    /// <summary>Wraps a nullable enabled choice so the dropdown can represent all three filter options.</summary>
+    /// <param name="Value">Null for all modules, true for enabled modules and false for disabled modules.</param>
     private sealed record EnabledChoice(bool? Value);
+    /// <summary>Returns the installable version identifiers for a module, or an empty selection when none exist.</summary>
+    /// <param name="id">Module whose cached releases populate the version dropdown.</param>
+    /// <returns>Installable release identifiers or a single empty identifier for an unavailable release.</returns>
     private IEnumerable<Guid> CatalogVersionItems(string id) => _versions.GetValueOrDefault(id)?.Any() == true
         ? _versions[id].Where(version => version.Installable).Select(version => version.Id)
         : new[] { Guid.Empty };
+    /// <summary>Formats the selected catalog release or falls back to the module's available version.</summary>
+    /// <param name="module">Module owning the release selection.</param>
+    /// <param name="id">Identifier of the selected catalog release.</param>
+    /// <returns>The release number, including its prerelease marker when appropriate.</returns>
     private string? CatalogVersionLabel(GXModule module, Guid id)
     {
         var version = _versions.GetValueOrDefault(module.Id)?.FirstOrDefault(version => version.Id == id);
-        return version == null ? module.AvailableVersion : version.Number + (version.Prerelease ? " (prerelease)" : "");
+        return version == null ? module.AvailableVersion : version.Prerelease
+            ? string.Format(System.Globalization.CultureInfo.CurrentCulture, Properties.Resources.ModulePrereleaseVersion, version.Number)
+            : version.Number;
     }
     /// <summary>Defines the default columns and formatting used by the page's table.</summary>
     private static readonly GXViewColumn[] _viewColumnDefaults =
@@ -228,6 +243,7 @@
     /// <summary>Publishes operation results and failures to the page's notification UI.</summary>
     private IGXNotificationService? _notificationService;
 
+    /// <summary>Provides the parent configuration page and its saved module settings.</summary>
     [Parameter]
     public Gurux.DLMS.AMI.Client.Pages.Module.ModuleManage? Parent { get; set; }
 
@@ -264,6 +280,7 @@
         }
     }
 
+    /// <summary>Gets or sets the module selected by the containing component.</summary>
     [Parameter]
     public GXModule? Active { get; set; }
 
@@ -312,6 +329,31 @@
         Status = null
     };
 
+    /// <summary>Restricts the catalog by installation state independently of enabled and runtime states.</summary>
+    private ModuleInstallationFilter _installationFilter;
+
+    /// <summary>Returns the localized label for an installation filter option.</summary>
+    /// <param name="installation">Installation choice displayed in the dropdown.</param>
+    /// <returns>The existing localized state label or the label for all modules.</returns>
+    private static string InstallationFilterLabel(ModuleInstallationFilter installation) => installation switch
+    {
+        ModuleInstallationFilter.Installed => Properties.Resources.Installed,
+        ModuleInstallationFilter.Installable => Properties.Resources.Installable,
+        ModuleInstallationFilter.CustomBuild => Properties.Resources.CustomBuild,
+        ModuleInstallationFilter.UpdateAvailable => Properties.Resources.UpdatesUpdateAvailable,
+        _ => Properties.Resources.All
+    };
+
+    /// <summary>Applies an installation choice and refreshes the table from its first page.</summary>
+    /// <param name="installation">Installation choice selected by the user.</param>
+    /// <returns>A task completing after the filtered module table refreshes.</returns>
+    private Task InstallationChangedAsync(ModuleInstallationFilter installation)
+    {
+        _installationFilter = installation;
+        table?.ResetPage();
+        return Updated();
+    }
+
     /// <summary>Controls whether prerelease versions are included in the available updates.</summary>
     private bool _includePrereleases;
     /// <summary>Caches the release versions available for each displayed module.</summary>
@@ -329,11 +371,8 @@
     /// <param name="module">Installed module whose catalog release is checked.</param>
     /// <param name="availableVersion">Installable release version available in the selected channel.</param>
     /// <returns>True when the module is installed, is not a custom build and has a strictly newer release.</returns>
-    private static bool HasNewerRelease(GXModule? module, string? availableVersion) => IsInstalled(module) &&
-        (module!.Status.GetValueOrDefault() & ModuleStatus.CustomBuild) == 0 &&
-        GXReleaseVersionComparer.TryNormalize(module.ReleaseVersion ?? module.Version, out var installed) &&
-        GXReleaseVersionComparer.TryNormalize(availableVersion, out var available) &&
-        GXReleaseVersionComparer.Instance.Compare(available, installed) > 0;
+    private static bool HasNewerRelease(GXModule? module, string? availableVersion) =>
+        GXModuleInstallation.HasNewerRelease(module, availableVersion);
 
     /// <summary>Checks whether the selected catalog release is a usable update for the active module.</summary>
     /// <param name="module">Module selected in the table.</param>
@@ -395,8 +434,12 @@
         }
     }
 
+    /// <summary>Opens the module upload page.</summary>
     private void OnAdd() => ClientHelpers.NavigateTo(NavigationManager, "/config/Module/Add");
 
+    /// <summary>Determines whether the module is installed from the catalog or supplied as a custom build.</summary>
+    /// <param name="module">Module whose installation flags are inspected.</param>
+    /// <returns>True when either the installed or custom-build flag is set.</returns>
     private static bool IsInstalled(GXModule? module) => module != null &&
         (module.Status.GetValueOrDefault() & (ModuleStatus.Installed | ModuleStatus.CustomBuild)) != 0;
 
@@ -413,6 +456,9 @@
         return Updated();
     }
 
+    /// <summary>Remembers a valid catalog version selection for the specified module.</summary>
+    /// <param name="id">Module whose selected release is updated.</param>
+    /// <param name="value">Dropdown value containing a catalog release identifier.</param>
     private void SelectCatalogVersion(string id, object? value)
     {
         if (Guid.TryParse(value?.ToString(), out var version))
@@ -509,6 +555,7 @@
     /// <summary>References the pending-update panel so changes to the installation queue can refresh it.</summary>
     private ModulePendingUpdatesPanel? _pendingUpdatesPanel;
 
+    /// <inheritdoc />
     protected override void OnAfterRender(bool firstRender)
     {
         if (firstRender)
@@ -542,6 +589,7 @@
         }
     }
 
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         _notifier = Services.GetService<IGXNotifier>();
@@ -631,7 +679,10 @@
             {
                 req.Count = Count;
             }
-            var ret = await Http.PostAsJson<ListModulesResponse>("api/Module/List", req, request.CancellationToken);
+            var url = _installationFilter == ModuleInstallationFilter.All
+                ? "api/Module/List"
+                : "api/Module/List?installation=" + _installationFilter;
+            var ret = await Http.PostAsJson<ListModulesResponse>(url, req, request.CancellationToken);
             _versions = ret.CatalogVersions;
             // Bulk update availability must include modules outside the current page and filters.
             var catalog = await Http.PostAsJson<ListModulesResponse>("api/Module/List", new ListModules
@@ -707,8 +758,10 @@
     }
 
     /// <summary>
-    /// Delete the selected modules groups.
+    /// Refreshes the table after module removal completes.
     /// </summary>
+    /// <param name="results">Removal outcomes reported by the confirmation dialog.</param>
+    /// <returns>A task completing after the module table refreshes.</returns>
     private async Task OnModulesRemoved(IReadOnlyList<ModuleRemovalResult> results)
     {
         if (table != null)
@@ -719,6 +772,7 @@
     /// <summary>
     /// Check module versions manually.
     /// </summary>
+    /// <returns>A task completing after the background catalog check is requested.</returns>
     public async Task OnCheck()
     {
         using var progressScope2 = _progress?.ProgressStart(GXProgress.CheckingNewVersions);
@@ -736,6 +790,7 @@
         }
     }
 
+    /// <inheritdoc />
     public void Dispose()
     {
         _configurationRefresh.Dispose();

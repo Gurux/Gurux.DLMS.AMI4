@@ -25,26 +25,31 @@
 // SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
 // --------------------------------------------------------------------------
 
+using Gurux.DLMS.AMI.Client.Shared;
+using Gurux.DLMS.AMI.Client.Shared.Enums;
 using Gurux.DLMS.AMI.Services.Database;
 using Gurux.DLMS.AMI.Shared;
 using Gurux.DLMS.AMI.Shared.DTOs.Module;
 using Gurux.DLMS.AMI.Shared.Rest;
 namespace Gurux.DLMS.AMI.Server.Module;
 
-/// <summary>Provides module catalog query.</summary>
-/// <param name="database">The database.</param>
+/// <summary>Projects authorized modules into a filtered and paged catalog for the selected release channel.</summary>
+/// <param name="database">Database used to read each authorized module's catalog releases.</param>
 public sealed class GXModuleCatalogQuery(IGXDatabase database)
 {
-    /// <summary>Performs the project operation.</summary>
-    /// <param name="authorized">The authorized.</param>
-    /// <param name="includePrereleases">The include prereleases.</param>
-    /// <param name="latestFilter">The latest filter.</param>
-    /// <param name="index">The index.</param>
-    /// <param name="count">The count.</param>
-    /// <param name="orderBy">The order by.</param>
-    /// <param name="descending">The descending.</param>
+    /// <summary>Selects eligible releases and filters modules before calculating the total and requested page.</summary>
+    /// <param name="authorized">Module records already restricted by authorization and stored-property filters.</param>
+    /// <param name="includePrereleases">Whether prerelease versions are included in release selection.</param>
+    /// <param name="latestFilter">Optional case-insensitive search within the latest installable version.</param>
+    /// <param name="index">Zero-based index of the first matching module to return.</param>
+    /// <param name="count">Maximum page size, or zero to return all remaining matching modules.</param>
+    /// <param name="orderBy">Requested sort property; available-version sorting is applied after projection.</param>
+    /// <param name="descending">Whether available-version sorting uses descending order.</param>
     /// <param name="token">Token used to cancel the operation.</param>
-    public async Task<ListModulesResponse> ProjectAsync(IEnumerable<GXModule> authorized, bool includePrereleases, string? latestFilter, long index, long count, string? orderBy, bool descending, CancellationToken token)
+    /// <param name="installation">Installation or update-availability restriction, or all modules by default.</param>
+    /// <returns>Matching module count, the requested page and its available catalog releases.</returns>
+    /// <exception cref="ArgumentException">The page index or count is negative.</exception>
+    public async Task<ListModulesResponse> ProjectAsync(IEnumerable<GXModule> authorized, bool includePrereleases, string? latestFilter, long index, long count, string? orderBy, bool descending, CancellationToken token, ModuleInstallationFilter installation = ModuleInstallationFilter.All)
     {
         if (index < 0 || count < 0)
         {
@@ -66,6 +71,10 @@ public sealed class GXModuleCatalogQuery(IGXDatabase database)
             }
 
             var latest = releases.FirstOrDefault(v => v.Installable)?.Number;
+            if (!GXModuleInstallation.Matches(module, latest, installation))
+            {
+                continue;
+            }
             if (!string.IsNullOrWhiteSpace(latestFilter) && !(latest ?? "").Contains(latestFilter, StringComparison.OrdinalIgnoreCase))
             {
                 continue;

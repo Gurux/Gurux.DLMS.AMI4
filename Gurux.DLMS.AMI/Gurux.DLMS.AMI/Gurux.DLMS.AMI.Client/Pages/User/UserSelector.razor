@@ -33,119 +33,77 @@
 @inject HttpClient Http
 <GXHelpContext Topic="UserSelector" />
 
-<GXInputSearch Context="item"
-             @bind-Value="Value"
-             Disabled="@Disabled"
-             OnSelected="@((GXUser e) => SelectionChanged(e))"
-             Immediate="true"
-             ItemsProvider="@GetItems">
-    <ItemContent>
-        @(item?.UserName + " " + item?.Id)
-    </ItemContent>
-</GXInputSearch>
+<GXDropdownSearch TValue="GXUser"
+                  Value="@Value"
+                  ValueChanged="OnValueChanged"
+                  ValueExpression="@ValueExpression"
+                  Disabled="@Disabled"
+                  RememberValue="false"
+                  ShowItemsWhenEmpty="true"
+                  ShowAllUserData="false"
+                  PageSize="5"
+                  Formatter="FormatUser"
+                  ItemsProvider="@GetItems">
+    <Template Context="item">
+        @item?.UserName @item?.Id
+    </Template>
+</GXDropdownSearch>
 
 @code {
-
-    /// <summary>
-    /// Selected device template.
-    /// </summary>
+    /// <summary>Gets or sets the selected registered user.</summary>
     [Parameter]
     public GXUser? Value { get; set; }
 
-    private void SelectionChanged(GXUser? value)
-    {
-        ValueChanged.InvokeAsync(value);
-    }
+    /// <summary>Gets or sets the bound form field whose modification state follows the selected user.</summary>
+    [Parameter]
+    public System.Linq.Expressions.Expression<Func<GXUser?>>? ValueExpression { get; set; }
 
-    /// <summary>
-    /// Is the user selector disabled.
-    /// </summary>
+    /// <summary>Gets or sets whether the user selection can be changed.</summary>
     [Parameter]
     public bool Disabled { get; set; }
 
-    /// <summary>
-    /// Notified when the selected item is changed.
-    /// </summary>
+    /// <summary>Gets or sets the callback invoked when the selected user changes.</summary>
     [Parameter]
     public EventCallback<GXUser?> ValueChanged { get; set; }
 
-    /// <summary>
-    /// Possible static values.
-    /// </summary>
-    /// <remarks>
-    /// If values are added they are not asked from the Gurux.DLMS.AMI.
-    /// </remarks>
+    /// <summary>Gets or sets optional local users to search instead of querying the server.</summary>
     [Parameter]
     public IEnumerable<GXUser>? Values { get; set; }
 
-    /// <summary>
-    /// Filter is done when SearchSelectedByName is called.
-    /// </summary>
-    /// <param name="request"></param>
-    /// <returns></returns>
-    private async ValueTask<ItemsProviderResult<GXUser?>> GetItems(GXItemsProviderRequest request)
+    /// <summary>Applies an explicit selection or clear operation and notifies the containing editor.</summary>
+    /// <param name="user">Selected registered user, or null when the search is cleared.</param>
+    /// <returns>A task completing when the containing editor has accepted the selection.</returns>
+    private Task OnValueChanged(GXUser? user)
     {
-        if (Values != null && Values.Any())
+        Value = user;
+        return ValueChanged.InvokeAsync(user);
+    }
+
+    /// <summary>Shows the selected user's readable name in the search input.</summary>
+    /// <param name="user">User to display, or null when there is no selection.</param>
+    /// <returns>The user name, or null for an empty selection.</returns>
+    private static string? FormatUser(GXUser? user) => user?.UserName;
+
+    /// <summary>Loads one matching user page without changing the existing selection during filtering or navigation.</summary>
+    /// <param name="request">Search text, server page bounds, visibility and cancellation settings.</param>
+    /// <returns>Users on the requested page and the total matching user count.</returns>
+    private async ValueTask<ItemsProviderResult<GXUser>> GetItems(GXItemsProviderRequest request)
+    {
+        if (Values != null)
         {
-            IEnumerable<GXUser> values;
-            if (!string.IsNullOrEmpty(request.Filter))
-            {
-                values = Values.Where(w => string.Compare(w.UserName, request.Filter, true) == 0);
-            }
-            else
-            {
-                values = Values;
-            }
-            return new ItemsProviderResult<GXUser?>(values, values.Count());
+            var matches = Values.Where(user => string.IsNullOrEmpty(request.Filter) ||
+                user.UserName?.Contains(request.Filter, StringComparison.OrdinalIgnoreCase) == true).ToArray();
+            return new ItemsProviderResult<GXUser>(matches.Skip(request.StartIndex).Take(request.Count), matches.Length);
         }
-        GXUser? filter = null;
-        if (!string.IsNullOrEmpty(request.Filter))
+        var response = await Http.PostAsJson<ListUsersResponse>("api/User/List", new ListUsers
         {
-            //Search device templates by name
-            filter = new GXUser() { UserName = request.Filter };
-        }
-        ListUsers req = new ListUsers()
-            {
-                Index = request.StartIndex,
-                Count = request.Count,
-                Filter = filter,
-                OrderBy = request.OrderBy,
-                Descending = request.Descending,
-                AllUsers = request.ShowAllUserData
-            };
-        var ret = await Http.PostAsJson<ListUsersResponse>("api/User/List", req, request.CancellationToken);
-        List<GXUser> list = new();
-        if (ret.Users != null)
-        {
-            list.AddRange(ret.Users);
-        }
-        if (!string.IsNullOrEmpty(Value?.Id))
-        {
-            string id = Value.Id;
-            Value = null;
-            foreach (var it in list)
-            {
-                if (it.Id == id)
-                {
-                    Value = it;
-                    break;
-                }
-            }
-            if (Value?.Id != id)
-            {
-                SelectionChanged(Value);
-            }
-        }
-        //If use not found.
-        if (string.IsNullOrEmpty(Value?.Id) && filter != null)
-        {
-            if (Value == null)
-            {
-                Value = filter;
-                SelectionChanged(Value);
-            }
-        }
-        await InvokeAsync(StateHasChanged);
-        return new ItemsProviderResult<GXUser?>(list, ClientHelpers.ToVirtualizedCount(ret.Count));
+            Index = request.StartIndex,
+            Count = request.Count,
+            Filter = string.IsNullOrEmpty(request.Filter) ? null : new GXUser { UserName = request.Filter },
+            OrderBy = request.OrderBy,
+            Descending = request.Descending,
+            AllUsers = request.ShowAllUserData
+        }, request.CancellationToken);
+        return new ItemsProviderResult<GXUser>(response.Users ?? [], ClientHelpers.ToVirtualizedCount(response.Count));
     }
 }

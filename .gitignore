@@ -279,3 +279,4 @@ Gurux.DLMS.AMI/Gurux.DLMS.AMI/Gurux.DLMS.AMI/appsettings.Development.json
 /.github/workflows/ui-tests.yml
 /Gurux.DLMS.AMI.ContainerUpdater/.vs
 /Gurux.DLMS.AMI.Module/Test
+/Gurux.DLMS.AMI/Gurux.DLMS.AMI/Gurux.DLMS.AMI/App_Data

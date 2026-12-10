@@ -19,7 +19,7 @@ namespace Gurux.DLMS.AMI.Properties {
     // class via a tool like ResGen or Visual Studio.
     // To add or remove a member, edit your .ResX file then rerun ResGen
     // with the /str option, or rebuild your VS project.
-    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("System.Resources.Tools.StronglyTypedResourceBuilder", "4.0.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("System.Resources.Tools.StronglyTypedResourceBuilder", "18.0.0.0")]
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
     [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute()]
     public class Resources {
@@ -28,9 +28,8 @@ namespace Gurux.DLMS.AMI.Properties {
         
         private static global::System.Globalization.CultureInfo resourceCulture;
         
-        ///  <summary>Initializes an accessor for the shared localized application resources.</summary>
         [global::System.Diagnostics.CodeAnalysis.SuppressMessageAttribute("Microsoft.Performance", "CA1811:AvoidUncalledPrivateCode")]
-        public Resources() {
+        internal Resources() {
         }
         
         /// <summary>
@@ -608,6 +607,24 @@ namespace Gurux.DLMS.AMI.Properties {
         public static string Close {
             get {
                 return ResourceManager.GetString("Close", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The Gurux FLAG directory could not be reached. Try again..
+        /// </summary>
+        public static string CommunityManufacturerLookupFailed {
+            get {
+                return ResourceManager.GetString("CommunityManufacturerLookupFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Search for and select a manufacturer from the Gurux FLAG directory before continuing..
+        /// </summary>
+        public static string CommunityManufacturerRequired {
+            get {
+                return ResourceManager.GetString("CommunityManufacturerRequired", resourceCulture);
             }
         }
         
@@ -1836,6 +1853,15 @@ namespace Gurux.DLMS.AMI.Properties {
         public static string IntoYourTwoFactorAuthenticatorAppSpacesAndCasingDoNotMatter {
             get {
                 return ResourceManager.GetString("IntoYourTwoFactorAuthenticatorAppSpacesAndCasingDoNotMatter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Invalid community device template..
+        /// </summary>
+        public static string InvalidCommunityDeviceTemplate {
+            get {
+                return ResourceManager.GetString("InvalidCommunityDeviceTemplate", resourceCulture);
             }
         }
         

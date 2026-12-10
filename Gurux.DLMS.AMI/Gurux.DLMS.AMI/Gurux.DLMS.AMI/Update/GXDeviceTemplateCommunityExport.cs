@@ -39,7 +39,7 @@ namespace Gurux.DLMS.AMI.Update;
 public static class GXDeviceTemplateCommunityExport
 {
     /// <summary>Public protocol metadata and sanitized GXC sent to the review service.</summary>
-    /// <param name="Manufacturer">Public manufacturer name.</param>
+    /// <param name="Manufacturer">Registered manufacturer FLAG identifier used by community publication.</param>
     /// <param name="Model">Public model name.</param>
     /// <param name="Firmware">Optional firmware variant.</param>
     /// <param name="Interface">Gurux interface name.</param>

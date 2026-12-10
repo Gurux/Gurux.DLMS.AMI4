@@ -101,7 +101,7 @@
                         }
                         else
                         {
-                            <ScriptEditor @bind-SourceCode="Active.SourceCode" @bind-SourceCode:event="ScriptChanged" IsDeleting="@(Action == CrudAction.Delete)" />
+                            <ScriptEditor SourceCode="@Active.SourceCode" ScriptChanged="OnScriptChanged" IsDeleting="@(Action == CrudAction.Delete)" />
                         }
                         <button class="btn button" @onclick="OnValidate">
                             <div class="oi oi-flash"></div>
@@ -137,6 +137,17 @@
 }
 @code {
     protected EditContext FormContext => GXEditContexts.For(Active ?? throw new InvalidOperationException(Properties.Resources.InvalidTarget));
+
+    /// <summary>Updates the editable source and notifies the shared form so Save becomes available.</summary>
+    /// <param name="sourceCode">The source text reported by the script editor.</param>
+    private void OnScriptChanged(string sourceCode)
+    {
+        if (Active != null && !string.Equals(Active.SourceCode, sourceCode, StringComparison.Ordinal))
+        {
+            Active.SourceCode = sourceCode;
+            FormContext.NotifyFieldChanged(new FieldIdentifier(Active, nameof(GXScript.SourceCode)));
+        }
+    }
 
     private bool IsCatalogScript => !string.IsNullOrWhiteSpace(Active?.CatalogId);
 

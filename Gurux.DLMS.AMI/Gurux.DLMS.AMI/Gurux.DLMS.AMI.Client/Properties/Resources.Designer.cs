@@ -1096,56 +1096,6 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to 0-circle
-        ///0-circle-fill
-        ///0-square
-        ///0-square-fill
-        ///1-circle
-        ///1-circle-fill
-        ///1-square
-        ///1-square-fill
-        ///123
-        ///2-circle
-        ///2-circle-fill
-        ///2-square
-        ///2-square-fill
-        ///3-circle
-        ///3-circle-fill
-        ///3-square
-        ///3-square-fill
-        ///4-circle
-        ///4-circle-fill
-        ///4-square
-        ///4-square-fill
-        ///5-circle
-        ///5-circle-fill
-        ///5-square
-        ///5-square-fill
-        ///6-circle
-        ///6-circle-fill
-        ///6-square
-        ///6-square-fill
-        ///7-circle
-        ///7-circle-fill
-        ///7-square
-        ///7-square-fill
-        ///8-circle
-        ///8-circle-fill
-        ///8-square
-        ///8-square-fill
-        ///9-circle
-        ///9-circle-fill
-        ///9-square
-        ///9-square-fill
-        ///activit [rest of string was truncated]&quot;;.
-        /// </summary>
-        internal static string BootstrapIcons {
-            get {
-                return ResourceManager.GetString("BootstrapIcons", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized string similar to Broadcast key.
         /// </summary>
         internal static string BroadcastKey {
@@ -1583,6 +1533,42 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         internal static string CommunityFailedTitle {
             get {
                 return ResourceManager.GetString("CommunityFailedTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to FLAG ID.
+        /// </summary>
+        internal static string CommunityManufacturerFlagId {
+            get {
+                return ResourceManager.GetString("CommunityManufacturerFlagId", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Enter the registered manufacturer name or FLAG ID, then select Search..
+        /// </summary>
+        internal static string CommunityManufacturerHint {
+            get {
+                return ResourceManager.GetString("CommunityManufacturerHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The Gurux FLAG directory could not be reached. Try again..
+        /// </summary>
+        internal static string CommunityManufacturerLookupFailed {
+            get {
+                return ResourceManager.GetString("CommunityManufacturerLookupFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No manufacturer was found in the Gurux FLAG directory..
+        /// </summary>
+        internal static string CommunityManufacturerNotFound {
+            get {
+                return ResourceManager.GetString("CommunityManufacturerNotFound", resourceCulture);
             }
         }
         
@@ -2878,8 +2864,7 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         /// </summary>
         internal static string EmailNotificationsWillBeSentWhenAnEmailProviderIsAvailableYouCanSaveTheSettingsNow {
             get {
-                return ResourceManager.GetString("EmailNotificationsWillBeSentWhenAnEmailProviderIsAvailableYouCanSaveTheSettingsNo" +
-                        "w", resourceCulture);
+                return ResourceManager.GetString("EmailNotificationsWillBeSentWhenAnEmailProviderIsAvailableYouCanSaveTheSettingsNow", resourceCulture);
             }
         }
         
@@ -2951,8 +2936,7 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         /// </summary>
         internal static string EnterOneAddressPerLineOrSeparateAddressesWithCommasOrSemicolonsLeaveEmptyToDisableEma {
             get {
-                return ResourceManager.GetString("EnterOneAddressPerLineOrSeparateAddressesWithCommasOrSemicolonsLeaveEmptyToDisabl" +
-                        "eEma", resourceCulture);
+                return ResourceManager.GetString("EnterOneAddressPerLineOrSeparateAddressesWithCommasOrSemicolonsLeaveEmptyToDisableEma", resourceCulture);
             }
         }
         
@@ -3272,6 +3256,15 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Filter by installation.
+        /// </summary>
+        internal static string FilterByInstallation {
+            get {
+                return ResourceManager.GetString("FilterByInstallation", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Filter by IP address....
         /// </summary>
         internal static string FilterByIpAddress {
@@ -3502,62 +3495,6 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         internal static string FirmwareFile {
             get {
                 return ResourceManager.GetString("FirmwareFile", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to 0
-        ///1
-        ///2
-        ///3
-        ///4
-        ///42-group
-        ///5
-        ///500px
-        ///6
-        ///7
-        ///8
-        ///9
-        ///a
-        ///accessible-icon
-        ///accusoft
-        ///ad
-        ///add
-        ///address-book
-        ///address-card
-        ///adjust
-        ///adn
-        ///adversal
-        ///affiliatetheme
-        ///air-freshener
-        ///airbnb
-        ///algolia
-        ///align-center
-        ///align-justify
-        ///align-left
-        ///align-right
-        ///alipay
-        ///allergies
-        ///amazon
-        ///amazon-pay
-        ///ambulance
-        ///american-sign-language-interpreting
-        ///amilia
-        ///anchor
-        ///anchor-circle-check
-        ///anchor-circle-exclamation
-        ///anchor-circle-xmark
-        ///anchor-lock
-        ///android
-        ///angellist
-        ///angle-double-down
-        ///angle-double-left
-        ///angle-double-right
-        ///angle-doub [rest of string was truncated]&quot;;.
-        /// </summary>
-        internal static string FontawesomeIcons {
-            get {
-                return ResourceManager.GetString("FontawesomeIcons", resourceCulture);
             }
         }
         
@@ -4196,8 +4133,7 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         /// </summary>
         internal static string IncludeTheSchemeAndOptionalPortForExampleHttpsGuruxFiAndHttpsTileOpenstreetmapOrgWild {
             get {
-                return ResourceManager.GetString("IncludeTheSchemeAndOptionalPortForExampleHttpsGuruxFiAndHttpsTileOpenstreetmapOrg" +
-                        "Wild", resourceCulture);
+                return ResourceManager.GetString("IncludeTheSchemeAndOptionalPortForExampleHttpsGuruxFiAndHttpsTileOpenstreetmapOrgWild", resourceCulture);
             }
         }
         
@@ -4225,6 +4161,15 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         internal static string Install {
             get {
                 return ResourceManager.GetString("Install", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Installable.
+        /// </summary>
+        internal static string Installable {
+            get {
+                return ResourceManager.GetString("Installable", resourceCulture);
             }
         }
         
@@ -5354,79 +5299,6 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to 10k
-        ///10mp
-        ///11mp
-        ///123
-        ///12mp
-        ///13mp
-        ///14mp
-        ///15mp
-        ///16mp
-        ///17mp
-        ///18_up_rating
-        ///18mp
-        ///19mp
-        ///1k
-        ///1k_plus
-        ///1x_mobiledata
-        ///20mp
-        ///21mp
-        ///22mp
-        ///23mp
-        ///24mp
-        ///2k
-        ///2k_plus
-        ///2mp
-        ///30fps
-        ///30fps_select
-        ///360
-        ///3d_rotation
-        ///3g_mobiledata
-        ///3k
-        ///3k_plus
-        ///3mp
-        ///3p
-        ///4g_mobiledata
-        ///4g_plus_mobiledata
-        ///4k
-        ///4k_plus
-        ///4mp
-        ///5g
-        ///5k
-        ///5k_plus
-        ///5mp
-        ///60fps
-        ///60fps_select
-        ///6_ft_apart
-        ///6k
-        ///6k_plus
-        ///6mp
-        ///7k
-        ///7k_plus
-        ///7mp
-        ///8k
-        ///8k_plus
-        ///8mp
-        ///9k
-        ///9k_plus
-        ///9mp
-        ///abc
-        ///ac_unit
-        ///access_alarm
-        ///access_alarms
-        ///access_time
-        ///access_time_filled
-        ///accessibility
-        ///acces [rest of string was truncated]&quot;;.
-        /// </summary>
-        internal static string MaterialIcons {
-            get {
-                return ResourceManager.GetString("MaterialIcons", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized string similar to Maximum.
         /// </summary>
         internal static string Maximum {
@@ -5729,6 +5601,15 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         internal static string ModulePendingVersion {
             get {
                 return ResourceManager.GetString("ModulePendingVersion", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} (prerelease).
+        /// </summary>
+        internal static string ModulePrereleaseVersion {
+            get {
+                return ResourceManager.GetString("ModulePrereleaseVersion", resourceCulture);
             }
         }
         
@@ -6547,8 +6428,7 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         /// </summary>
         internal static string PerformanceSnapshotIntervalSecondsDefinesHowOftenPerformanceValuesAreSavedToTheDatabase {
             get {
-                return ResourceManager.GetString("PerformanceSnapshotIntervalSecondsDefinesHowOftenPerformanceValuesAreSavedToTheDa" +
-                        "tabase", resourceCulture);
+                return ResourceManager.GetString("PerformanceSnapshotIntervalSecondsDefinesHowOftenPerformanceValuesAreSavedToTheDatabase", resourceCulture);
             }
         }
         
@@ -6593,8 +6473,7 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         /// </summary>
         internal static string PlainTextUseUrlForYourSiteSAddressTheSameTextIsUsedForAllUpdatesMatchingTheSelectedTh {
             get {
-                return ResourceManager.GetString("PlainTextUseUrlForYourSiteSAddressTheSameTextIsUsedForAllUpdatesMatchingTheSelect" +
-                        "edTh", resourceCulture);
+                return ResourceManager.GetString("PlainTextUseUrlForYourSiteSAddressTheSameTextIsUsedForAllUpdatesMatchingTheSelectedTh", resourceCulture);
             }
         }
         
@@ -8205,8 +8084,7 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         /// </summary>
         internal static string SelectedItemsWillBeResetToDefaultsWithoutASelectionOnlyMissingDefaultsWillBeAdded {
             get {
-                return ResourceManager.GetString("SelectedItemsWillBeResetToDefaultsWithoutASelectionOnlyMissingDefaultsWillBeAdded" +
-                        "", resourceCulture);
+                return ResourceManager.GetString("SelectedItemsWillBeResetToDefaultsWithoutASelectionOnlyMissingDefaultsWillBeAdded", resourceCulture);
             }
         }
         
@@ -8278,8 +8156,7 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         /// </summary>
         internal static string SeparateEmailAddressesWithCommasOrSemicolonsLeaveEmptyToUseYourConfirmedAccountEmail {
             get {
-                return ResourceManager.GetString("SeparateEmailAddressesWithCommasOrSemicolonsLeaveEmptyToUseYourConfirmedAccountEm" +
-                        "ail", resourceCulture);
+                return ResourceManager.GetString("SeparateEmailAddressesWithCommasOrSemicolonsLeaveEmptyToUseYourConfirmedAccountEmail", resourceCulture);
             }
         }
         
@@ -9098,8 +8975,7 @@ namespace Gurux.DLMS.AMI.Client.Properties {
         /// </summary>
         internal static string ThereIsASecurityUpdateAvailableForYourVersionOfGuruxDLMSAMIToEnsureTheSecurityOfYourS {
             get {
-                return ResourceManager.GetString("ThereIsASecurityUpdateAvailableForYourVersionOfGuruxDLMSAMIToEnsureTheSecurityOfY" +
-                        "ourS", resourceCulture);
+                return ResourceManager.GetString("ThereIsASecurityUpdateAvailableForYourVersionOfGuruxDLMSAMIToEnsureTheSecurityOfYourS", resourceCulture);
             }
         }
         

@@ -40,6 +40,7 @@ using Microsoft.AspNetCore.Mvc;
 using System.Diagnostics;
 using Gurux.DLMS.AMI.Server.Internal;
 using Gurux.DLMS.AMI.Db;
+using System.ComponentModel.DataAnnotations;
 
 namespace Gurux.DLMS.AMI.Server.Repository
 {
@@ -134,14 +135,17 @@ namespace Gurux.DLMS.AMI.Server.Repository
             };
         }
 
-        /// <summary>
-        /// Get installed modules.
-        /// </summary>
+        /// <summary>Lists authorized modules, applying catalog installation filters before counting and paging.</summary>
+        /// <param name="request">Stored-property filters, release channel, sort order and requested page.</param>
+        /// <param name="cancellationToken">Token used to cancel repository and catalog queries.</param>
+        /// <param name="installation">Optional installation restriction applied to catalog-only requests.</param>
+        /// <returns>The matching module count and requested page, with releases for catalog requests.</returns>
         [HttpPost("List")]
         [Authorize(Policy = GXModulePolicies.View)]
         public async Task<ActionResult<ListModulesResponse>> Post(
             ListModules request,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            [FromQuery, EnumDataType(typeof(ModuleInstallationFilter))] ModuleInstallationFilter installation = ModuleInstallationFilter.All)
         {
             if (request.CatalogOnly)
             {
@@ -155,7 +159,7 @@ namespace Gurux.DLMS.AMI.Server.Repository
                 {
                     var modules = await _moduleRepository.ListAsync(request, null, cancellationToken);
                     var database = HttpContext.RequestServices.GetRequiredService<Gurux.DLMS.AMI.Services.Database.IGXDatabase>();
-                    return await new Gurux.DLMS.AMI.Server.Module.GXModuleCatalogQuery(database).ProjectAsync(modules, request.IncludePrereleases, latest, index, count, request.OrderBy, request.Descending, cancellationToken);
+                    return await new Gurux.DLMS.AMI.Server.Module.GXModuleCatalogQuery(database).ProjectAsync(modules, request.IncludePrereleases, latest, index, count, request.OrderBy, request.Descending, cancellationToken, installation);
                 }
                 finally
                 {

@@ -32,12 +32,10 @@
 @typeparam TItem
 @using Gurux.UI.Components.Selection
 
-<GXItemSelector TItem="TItem" @ref="_selector" AutoInitialize="false"
-                SelectedItems="SelectedItems" ItemKey="ItemKey" ItemsProvider="ItemsProvider"
-                ItemContent="ItemContent" ButtonContent="ButtonContent"
-                Disabled="Disabled" OwnerMutates="OwnerMutates" OnAdded="OnAdded" OnRemoved="OnRemoved"
-                EditContext="SelectionEditContext" RelationshipField="RelationshipField"
-                ShowAllUserData="_showAllUsers" @bind-PageSize="PageSize">
+<GXItemSelector TItem="TItem" @ref="_selector" AutoInitialize="false" SelectedItems="SelectedItems" ItemKey="ItemKey"
+                ItemsProvider="ItemsProvider" ItemContent="ItemContent" ButtonContent="ButtonContent" Disabled="Disabled"
+                OwnerMutates="OwnerMutates" OnAdded="OnAdded" OnRemoved="OnRemoved" EditContext="SelectionEditContext"
+                RelationshipField="RelationshipField" ShowAllUserData="_showAllUsers" @bind-PageSize="PageSize">
     <FilterContent>
         <AuthorizeView Roles="@GXRoles.Admin">
             <label class="form-check">

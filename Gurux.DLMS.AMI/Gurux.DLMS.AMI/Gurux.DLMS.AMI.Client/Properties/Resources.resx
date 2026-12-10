@@ -3330,4 +3330,17 @@
   <data name="ModuleAnonymousAccessSaved" xml:space="preserve">
     <value>Anonymous access settings have been saved.</value>
   </data>
+  <data name="CommunityManufacturerHint" xml:space="preserve"><value>Enter the registered manufacturer name or FLAG ID, then select Search.</value></data>
+  <data name="CommunityManufacturerFlagId" xml:space="preserve"><value>FLAG ID</value></data>
+  <data name="CommunityManufacturerNotFound" xml:space="preserve"><value>No manufacturer was found in the Gurux FLAG directory.</value></data>
+  <data name="CommunityManufacturerLookupFailed" xml:space="preserve"><value>The Gurux FLAG directory could not be reached. Try again.</value></data>
+  <data name="Installable" xml:space="preserve">
+    <value>Installable</value>
+  </data>
+  <data name="FilterByInstallation" xml:space="preserve">
+    <value>Filter by installation</value>
+  </data>
+  <data name="ModulePrereleaseVersion" xml:space="preserve">
+    <value>{0} (prerelease)</value>
+  </data>
 </root>

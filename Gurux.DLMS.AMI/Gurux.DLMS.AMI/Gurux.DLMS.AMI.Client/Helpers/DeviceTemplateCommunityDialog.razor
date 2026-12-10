@@ -27,12 +27,10 @@
 // --------------------------------------------------------------------------
 *@
 
-@using System.Text.Json
 @using Gurux.DLMS.AMI.Client.Rest
 @using Gurux.DLMS.AMI.Shared.DTOs.Device
 @using Gurux.DLMS.AMI.Shared.Rest
 @using Gurux.DLMS.AMI.Http
-@using Gurux.DLMS.Enums
 @inject HttpClient Http
 @implements IDisposable
 
@@ -43,22 +41,28 @@
             <div class="modal-header"><h4 id="community-profile-title">@Properties.Resources.CommunityProfileDetails</h4></div>
             <div class="modal-body">
                 <p>@_name</p>
-                <label class="d-block">@Properties.Resources.Manufacturer
-                    <input class="form-control" maxlength="80" @bind="_request.Manufacturer" />
-                </label>
+                <label for="community-manufacturer">@Properties.Resources.Manufacturer</label>
+                <div class="input-group">
+                    <input id="community-manufacturer" class="form-control" maxlength="80" value="@_manufacturer" @oninput="ManufacturerChanged" aria-describedby="community-manufacturer-hint" />
+                    <button type="button" class="btn btn-outline-secondary community-manufacturer-search" disabled="@(_searching || string.IsNullOrWhiteSpace(_manufacturer))" @onclick="SearchManufacturerAsync">@Properties.Resources.Search</button>
+                </div>
+                <p id="community-manufacturer-hint">@Properties.Resources.ResourceManager.GetString("CommunityManufacturerHint")</p>
+                @if (_matches.Length > 1)
+                {
+                    <div class="list-group">
+                        @foreach (var manufacturer in _matches)
+                        {
+                            <button type="button" class="list-group-item list-group-item-action" @onclick="() => SelectManufacturer(manufacturer)">@manufacturer.Name (@manufacturer.FlagId)</button>
+                        }
+                    </div>
+                }
+                <label for="community-flag-id">@Properties.Resources.ResourceManager.GetString("CommunityManufacturerFlagId")</label>
+                <input id="community-flag-id" class="form-control" value="@_request.Manufacturer" readonly />
                 <label class="d-block">@Properties.Resources.Model
                     <input class="form-control" maxlength="80" @bind="_request.Model" />
                 </label>
                 <label class="d-block">@Properties.Resources.CommunityProfileFirmware
                     <input class="form-control" maxlength="80" @bind="_request.Firmware" />
-                </label>
-                <label class="d-block">@Properties.Resources.Protocol
-                    <select class="form-select" @bind="_request.ProfileIndex">
-                        @for (int index = 0; index < _profiles.Length; ++index)
-                        {
-                            <option value="@index">@_profiles[index]</option>
-                        }
-                    </select>
                 </label>
                 <label class="d-block">@Properties.Resources.Description
                     <textarea class="form-control" maxlength="1000" @bind="_request.Description"></textarea>
@@ -69,7 +73,7 @@
                 }
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-primary" @onclick="Confirm">@Properties.Resources.ReviewCommunityPublication</button>
+                <button type="button" class="btn btn-primary" disabled="@(_searching || string.IsNullOrEmpty(_request.Manufacturer))" @onclick="Confirm">@Properties.Resources.ReviewCommunityPublication</button>
                 <button type="button" class="btn btn-secondary" @onclick="Cancel">@Properties.Resources.Cancel</button>
             </div>
         </div></div>
@@ -78,12 +82,29 @@
 }
 
 @code {
+    /// <summary>Public metadata whose manufacturer is populated only from directory results.</summary>
     private GXPublishCommunityDeviceTemplate? _request;
+    /// <summary>Completes when the user confirms or dismisses the active publication dialog.</summary>
     private TaskCompletionSource<GXPublishCommunityDeviceTemplate?>? _completion;
+    /// <summary>Cancels HTTP requests when this component is disposed.</summary>
     private readonly CancellationTokenSource _lifetime = new();
-    private string[] _profiles = [];
-    private string? _name, _error;
+    /// <summary>Name of the saved device template shown above its public metadata.</summary>
+    private string? _name;
+    /// <summary>Localized validation or directory lookup error shown in the dialog.</summary>
+    private string? _error;
+    /// <summary>Manufacturer name or FLAG identifier entered as the directory search query.</summary>
+    private string _manufacturer = "";
+    /// <summary>Directory identities available for explicit selection when a query is ambiguous.</summary>
+    private GXCommunityManufacturer[] _matches = [];
+    /// <summary>Indicates that the current search is awaiting a directory response.</summary>
+    private bool _searching;
+    /// <summary>Invalidates lookup responses after the query changes or the dialog closes.</summary>
+    private int _searchVersion;
 
+    /// <summary>Loads saved template metadata and waits for directory-confirmed publication details.</summary>
+    /// <param name="selected">Saved device template selected for community publication.</param>
+    /// <returns>The confirmed public metadata, or null when the user cancels.</returns>
+    /// <exception cref="InvalidOperationException">A dialog is already open or the selected template is unavailable.</exception>
     public async Task<GXPublishCommunityDeviceTemplate?> ShowAsync(GXDeviceTemplate selected)
     {
         if (_completion != null)
@@ -93,11 +114,11 @@
         var template = (await Http.GetAsJsonAsync<GetDeviceTemplateResponse>(
             "api/DeviceTemplate?id=" + selected.Id, _lifetime.Token)).Item
             ?? throw new InvalidOperationException(Properties.Resources.InvalidTarget);
-        var settings = JsonSerializer.Deserialize<Gurux.DLMS.AMI.Shared.DTOs.Device.GXDLMSSettings>(template.Settings ?? "{}") ?? new();
-        _profiles = settings.Profiles.Count == 0
-            ? [((InterfaceType)settings.InterfaceType).ToString()]
-            : settings.Profiles.Select(profile => $"{(InterfaceType)profile.InterfaceType} ({profile.ClientAddress})").ToArray();
-        _request = new() { Id = template.Id, Manufacturer = template.Manufacturer?.Name ?? "", Model = template.Name ?? "" };
+        _request = new() { Id = template.Id, Model = template.Name ?? "" };
+        _manufacturer = template.Manufacturer?.Name ?? "";
+        _matches = [];
+        _searching = false;
+        ++_searchVersion;
         _name = template.Name;
         _error = null;
         _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -106,6 +127,85 @@
         return await completion.Task;
     }
 
+    /// <summary>Clears the confirmed identifier whenever the search query is edited.</summary>
+    /// <param name="args">The latest manufacturer name or FLAG identifier.</param>
+    private void ManufacturerChanged(ChangeEventArgs args)
+    {
+        _manufacturer = Convert.ToString(args.Value) ?? "";
+        ++_searchVersion;
+        _searching = false;
+        _matches = [];
+        _error = null;
+        if (_request != null)
+        {
+            _request.Manufacturer = "";
+        }
+    }
+
+    /// <summary>Finds public manufacturer identities through the host's anonymous directory proxy.</summary>
+    /// <returns>A task completing when the current query's results or error have been displayed.</returns>
+    private async Task SearchManufacturerAsync()
+    {
+        if (_request == null || _searching || string.IsNullOrWhiteSpace(_manufacturer))
+        {
+            return;
+        }
+        var request = _request;
+        int version = ++_searchVersion;
+        _searching = true;
+        _error = null;
+        _matches = [];
+        request.Manufacturer = "";
+        try
+        {
+            var matches = await Http.GetFromJsonAsync<GXCommunityManufacturer[]>(
+                "api/DeviceTemplateCommunity/Manufacturers?query=" + Uri.EscapeDataString(_manufacturer.Trim()), _lifetime.Token) ?? [];
+            if (version != _searchVersion || !ReferenceEquals(request, _request))
+            {
+                return;
+            }
+            _matches = matches;
+            if (matches.Length == 1)
+            {
+                SelectManufacturer(matches[0]);
+            }
+            else if (matches.Length == 0)
+            {
+                _error = Properties.Resources.ResourceManager.GetString("CommunityManufacturerNotFound");
+            }
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
+        catch (Exception)
+        {
+            if (version == _searchVersion && ReferenceEquals(request, _request))
+            {
+                _error = Properties.Resources.ResourceManager.GetString("CommunityManufacturerLookupFailed");
+            }
+        }
+        finally
+        {
+            if (version == _searchVersion)
+            {
+                _searching = false;
+            }
+        }
+    }
+
+    /// <summary>Copies the selected directory identity into the public submission metadata.</summary>
+    /// <param name="manufacturer">Registered identity returned by the host lookup.</param>
+    private void SelectManufacturer(GXCommunityManufacturer manufacturer)
+    {
+        if (_request != null)
+        {
+            _manufacturer = manufacturer.Name;
+            _request.Manufacturer = manufacturer.FlagId;
+            _matches = [];
+        }
+    }
+
+    /// <summary>Accepts the metadata only after a successful manufacturer search and required model entry.</summary>
     private void Confirm()
     {
         if (_request == null)
@@ -119,14 +219,19 @@
         }
         Finish(_request);
     }
+    /// <summary>Dismisses the current publication without submitting metadata.</summary>
     private void Cancel() => Finish(null);
+    /// <summary>Releases the active dialog and invalidates pending directory responses.</summary>
+    /// <param name="result">Confirmed public metadata or null for a cancelled publication.</param>
     private void Finish(GXPublishCommunityDeviceTemplate? result)
     {
+        ++_searchVersion;
         var completion = _completion;
         _completion = null;
         _request = null;
         completion?.TrySetResult(result);
     }
+    /// <inheritdoc />
     public void Dispose()
     {
         _lifetime.Cancel();
