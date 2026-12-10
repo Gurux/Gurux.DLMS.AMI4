@@ -72,6 +72,10 @@ public sealed class GXAmiTaskResults(IServiceProvider services) : IGXAmiTaskResu
                     {
                         _ = await local.GetRequiredService<IDeviceRepository>().ReadAsync(deviceId, device => device.Id, cancellationToken);
                     }
+                    if (contractId == GXAmiClockSynchronizationOptions.ContractId)
+                    {
+                        _ = await GXClockTaskConnectionService.ReadTemplateAsync(local, current, cancellationToken);
+                    }
                     if (!string.IsNullOrEmpty(current.Result))
                     {
                         return current.Result;

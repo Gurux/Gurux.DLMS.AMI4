@@ -46,8 +46,17 @@ public static class GXDeviceSettingsKeys
             allowLegacyDeviceView && principal.HasClaim("Permission", GXKeyManagementPolicies.View));
 
     /// <summary>Produces a response snapshot; never writes operational secrets to stored device settings.</summary>
+    /// <param name="principal">Current account whose key-use grants govern secret release.</param>
+    /// <param name="device">Response snapshot containing effective association settings.</param>
+    /// <param name="managers">Visible device-specific key-management contexts.</param>
+    /// <param name="notification">Whether only notification decryption keys are needed.</param>
+    /// <param name="acquire">Acquires an authorized key for a specific cryptographic purpose.</param>
+    /// <param name="token">Cancels key acquisition.</param>
+    /// <param name="systemTitle">Optional source title restricting notification key selection.</param>
+    /// <param name="connectionPassword">Optional password from an independently authorized connection template.</param>
+    /// <returns>Completes once permitted secrets have populated the response snapshot.</returns>
     public static async Task PopulateAsync(ClaimsPrincipal principal, GXDevice device, IEnumerable<GXKeyManagement> managers,
-        bool notification, Func<GXKeyManagementKey, GXKeyPurpose, CancellationToken, Task<byte[]>> acquire, CancellationToken token = default, byte[]? systemTitle = null)
+        bool notification, Func<GXKeyManagementKey, GXKeyPurpose, CancellationToken, Task<byte[]>> acquire, CancellationToken token = default, byte[]? systemTitle = null, byte[]? connectionPassword = null)
     {
         var settings = JsonSerializer.Deserialize<DeviceSettings>(string.IsNullOrWhiteSpace(device.Settings) ? device.Template?.Settings ?? "null" : device.Settings) ?? new();
         settings.Password = settings.BlockCipherKey = settings.AuthenticationKey = settings.BroadcastKey = null;
@@ -104,11 +113,11 @@ public static class GXDeviceSettingsKeys
             var authentication = (Gurux.DLMS.Enums.Authentication)settings.Authentication;
             if (authentication == Gurux.DLMS.Enums.Authentication.Low)
                 {
-                settings.Password = await Get(KeyManagementType.LLSPassword, GXKeyPurpose.Password, true);
+                settings.Password = connectionPassword is { Length: > 0 } ? connectionPassword.ToArray() : await Get(KeyManagementType.LLSPassword, GXKeyPurpose.Password, true);
             }
             else if (authentication is not (Gurux.DLMS.Enums.Authentication.None or Gurux.DLMS.Enums.Authentication.HighGMAC or Gurux.DLMS.Enums.Authentication.HighECDSA))
                 {
-                settings.Password = await Get(KeyManagementType.HLSPassword, GXKeyPurpose.Password, true);
+                settings.Password = connectionPassword is { Length: > 0 } ? connectionPassword.ToArray() : await Get(KeyManagementType.HLSPassword, GXKeyPurpose.Password, true);
             }
             if (settings.Security != 0 || authentication == Gurux.DLMS.Enums.Authentication.HighGMAC)
             {

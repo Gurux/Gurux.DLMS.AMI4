@@ -53,6 +53,12 @@ public sealed class GXUpdateStatusStore(IGXDatabase database, CatalogUpdaterOpti
     /// <summary>Serializes writes so persisted state cannot be overwritten concurrently.</summary>
     static readonly SemaphoreSlim _writes = new(1, 1);
 
+    /// <summary>Reads update-cache dates written before the ORM stopped double-escaping JSON backslashes.</summary>
+    private static readonly JsonSerializerOptions _cacheReadOptions = new()
+    {
+        Converters = { new GXLegacyUpdateDateTimeOffsetConverter() }
+    };
+
     /// <summary>Reads the server's informational version, falling back to its assembly version when necessary.</summary>
     /// <returns>The informational or assembly version, or null when neither is available.</returns>
     static string? CoreVersion()
@@ -224,6 +230,7 @@ public sealed class GXUpdateStatusStore(IGXDatabase database, CatalogUpdaterOpti
     /// <summary>Performs the read operation.</summary>
     /// <param name="token">Token used to cancel the operation.</param>
     /// <returns>The inventory with cached core releases cleared for local placeholder builds.</returns>
+    /// <remarks>Accepts legacy escaped plus signs in cached timestamps without rewriting settings or changing other JSON values.</remarks>
     public async Task<GXAvailableUpdatesResponse> ReadAsync(CancellationToken token = default)
     {
         await using var db = new GXDbConnection(await database.CreateOpenConnectionAsync(), null);
@@ -234,14 +241,14 @@ public sealed class GXUpdateStatusStore(IGXDatabase database, CatalogUpdaterOpti
             var modules = await db.SingleOrDefaultAsync<GXConfiguration>(GXSelectArgs.SelectAll<GXConfiguration>(c => c.Name == Gurux.DLMS.AMI.Client.Shared.GXConfigurations.Modules), token);
             if (!string.IsNullOrWhiteSpace(modules?.Settings))
             {
-                checkedAt = JsonNode.Parse(modules.Settings)?["Checked"]?.GetValue<DateTimeOffset>();
+                checkedAt = JsonNode.Parse(modules.Settings)?["Checked"]?.Deserialize<DateTimeOffset?>(_cacheReadOptions);
             }
 
             var configuration = await db.SingleOrDefaultAsync<GXConfiguration>(GXSelectArgs.SelectAll<GXConfiguration>(c => c.Name == ConfigurationName), token);
             if (!string.IsNullOrWhiteSpace(configuration?.Settings))
             {
                 var settings = JsonNode.Parse(configuration.Settings);
-                snapshot = settings?["Snapshot"]?.Deserialize<GXAvailableUpdatesResponse>();
+                snapshot = settings?["Snapshot"]?.Deserialize<GXAvailableUpdatesResponse>(_cacheReadOptions);
                 // Only module compatibility depends on the installed host DLLs.
                 // Application releases replace the host and remain valid after upgrades.
                 if (snapshot != null && settings?["HostAssemblyFingerprint"]?.GetValue<string>() != GXCatalogCompatibility.HostAssemblyFingerprint())

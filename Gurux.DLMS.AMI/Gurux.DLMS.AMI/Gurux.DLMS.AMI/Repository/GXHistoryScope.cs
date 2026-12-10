@@ -79,10 +79,7 @@ internal static class GXHistoryScope
         /// <exception cref="ObjectDisposedException">The history scope has already finished.</exception>
         internal GXDbConnection Lease(bool notifySqlExcution = true)
         {
-            if (Finished)
-            {
-                throw new ObjectDisposedException(nameof(GXHistoryScope));
-            }
+            ObjectDisposedException.ThrowIf(Finished, nameof(GXHistoryScope));
 
             var lease = new GXDbConnection(GXHistoryScopeConnections.Create(this));
             if (Factory is IGXHistoryConnectionDiagnostics diagnostics)
@@ -226,6 +223,7 @@ internal static class GXHistoryScope
     }
 
     /// <summary>Acquires a SQL Server transaction-owned application lock before history snapshot reads to serialize writers across processes.</summary>
+    /// <remarks>The caller controls the lock wait budget through the operation cancellation token.</remarks>
     /// <param name="connection">Database connection used for this query or persistence operation.</param>
     /// <param name="transaction">Transaction shared by the query or mutation.</param>
     /// <param name="token">Cancels the asynchronous operation and any wait for its synchronization gate.</param>
@@ -245,13 +243,16 @@ internal static class GXHistoryScope
         // Transaction ownership releases the lock automatically on commit or rollback.
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
+        // A valid mutation can outlast the old 15-second lock timeout. The caller owns
+        // the wait budget through its cancellation token; never replay a mutation.
+        command.CommandTimeout = 0;
         command.CommandText = """
             DECLARE @result int;
             EXEC @result = sys.sp_getapplock
                 @Resource = N'Gurux.DLMS.AMI.HistoryMutation',
                 @LockMode = 'Exclusive',
                 @LockOwner = 'Transaction',
-                @LockTimeout = 15000;
+                @LockTimeout = -1;
             SELECT @result;
             """;
         int result;

@@ -329,7 +329,7 @@
             {
                 pendingUpdates = items;
                 return true;
-            }, () => InvokeAsync(() => RefreshDevicesAsync(pendingUpdates)));
+            }, () => InvokeAsync(() => RefreshDevicesAsync(pendingUpdates)), TimeSpan.FromMilliseconds(250));
             _notifier.On<IEnumerable<GXTarget>>(this, nameof(IGXHubEvents.OnUpdate), items =>
             {
                 _ = _deviceRefresh.RequestAsync(items.Where(item =>

@@ -31,7 +31,7 @@ using System.Runtime.Loader;
 
 namespace Gurux.DLMS.AMI.Module;
 
-/// <summary>Collectible implementation/dependency context sharing only host contracts and framework assemblies.</summary>
+/// <summary>Loads module implementations in a collectible context while reusing declared host libraries and framework assemblies.</summary>
 public sealed class PluginLoadContext : AssemblyLoadContext
 {
     /// <summary>Resolves managed and native dependencies relative to the module assembly.</summary>
@@ -46,6 +46,7 @@ public sealed class PluginLoadContext : AssemblyLoadContext
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Select(path => Path.GetFileNameWithoutExtension(path)),
         StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Assembly names that resolve through the shared load context.</summary>
     private static readonly HashSet<string> _shared = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -55,7 +56,8 @@ public sealed class PluginLoadContext : AssemblyLoadContext
         typeof(Gurux.DLMS.AMI.Client.Shared.KeyManagement.IKeyService).Assembly.GetName().Name!,
         typeof(Gurux.DLMS.AMI.Shared.DTOs.KeyManagement.GXKeyManagement).Assembly.GetName().Name!,
         typeof(Gurux.DLMS.AMI.Http.GXMaintenanceException).Assembly.GetName().Name!,
-        "Gurux.Service.Common", "Gurux.Service", "Gurux.UI.Components", "Gurux.DLMS.AMI.Components"
+        "Gurux.Service.Common", "Gurux.Service", "Gurux.UI.Components", "Gurux.DLMS.AMI.Components",
+        "Gurux.Net", "Gurux.Serial", "Gurux.Terminal"
     };
     /// <summary>Performs the is shared assembly operation.</summary>
     /// <param name="name">The name.</param>

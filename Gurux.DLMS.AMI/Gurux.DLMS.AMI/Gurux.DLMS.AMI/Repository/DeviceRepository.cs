@@ -419,7 +419,7 @@ namespace Gurux.DLMS.AMI.Server.Repository
             }
             arg.Distinct = true;
             GXDateTimeFilters.Apply<GXDevice>(arg, request?.DateFilters);
-            await using var connection = await _dbFactory.GetHistoryConnectionAsync();
+            await using var connection = await _dbFactory.GetHistoryConnectionAsync(cancellationToken);
             if (request != null && request.Count != 0)
             {
                 //Return total row count. This can be used for paging.
@@ -428,7 +428,7 @@ namespace Gurux.DLMS.AMI.Server.Repository
                 total.Where.Append(arg.Where);
                 if (response != null)
                 {
-                    response.Count = connection.SingleOrDefault<long>(total);
+                    response.Count = await connection.SingleOrDefaultAsync<long>(total, cancellationToken);
                     if (response.Count == 0)
                     {
                         //No need to retrieve data when none is available.
@@ -448,7 +448,7 @@ namespace Gurux.DLMS.AMI.Server.Repository
                 arg.Descending = true;
                 arg.OrderBy.Add<GXDevice>(q => q.CreationTime!);
             }
-            var devices = (await connection.SelectAsync<GXDevice>(arg)).ToArray();
+            var devices = (await connection.SelectAsync<GXDevice>(arg, cancellationToken)).ToArray();
             //Empty non needed values.
             foreach (var it in devices)
             {
@@ -965,9 +965,11 @@ namespace Gurux.DLMS.AMI.Server.Repository
                 transaction.Rollback();
                 throw;
             }
+            var createdRecipients = await GXDeviceNotificationRecipients.ResolveCreatedAsync(newDevices,
+                id => GetNotifiedUsers(id, NotificationAction.Add, connection));
             foreach (var it in newDevices)
             {
-                _notificationCache.Add(await GetNotifiedUsers(it.Id, NotificationAction.Add, connection),
+                _notificationCache.Add(createdRecipients[it.Id],
                        new GXTarget(GXDevicePolicies.Add, it.Id, it.Name) { ConcurrencyStamp = it.ConcurrencyStamp });
             }
             foreach (var it in updatedDevices)
@@ -1009,10 +1011,18 @@ namespace Gurux.DLMS.AMI.Server.Repository
                     await connection.InsertAsync(transaction, args);
                     foreach (var device in newDevices)
                     {
-                        //Add device properties.
                         await AddDeviceProperties(connection, transaction, device, device.Properties, cancellationToken);
-                        //Add device to the default device group.
-                        await AddDeviceToDeviceGroups(connection, transaction, device.Id, device?.DeviceGroups, cancellationToken);
+                    }
+                    // Memberships share the same transaction and need at most one round trip
+                    // per 1000 rows, rather than one command per imported device.
+                    var memberships = newDevices.SelectMany(device => (device.DeviceGroups ?? [])
+                        .Select(group => new GXDeviceGroupDevice
+                        {
+                            DeviceId = device.Id, DeviceGroupId = group.Id, CreationTime = now
+                        }));
+                    foreach (var batch in memberships.Chunk(1000))
+                    {
+                        await connection.InsertAsync(transaction, GXInsertArgs.InsertRange(batch), cancellationToken);
                     }
                 }
                 else

@@ -30,15 +30,39 @@ using Gurux.DLMS.AMI.Shared.DTOs;
 namespace Gurux.DLMS.AMI.Client.Helpers;
 
 /// <summary>Serializes a view's notification reads and rechecks pending changes against its loaded data.</summary>
+/// <param name="needsRefresh">Checks the accumulated changes against the currently displayed data.</param>
+/// <param name="refresh">Reads and applies the changes selected for the current pass.</param>
+/// <param name="refreshDelay">Optional fixed coalescing window before each read; incoming changes do not restart it.</param>
 public sealed class GXUpdateRefreshCoordinator(
-    Func<IReadOnlyList<GXTarget>, bool> needsRefresh, Func<Task> refresh) : IDisposable
+    Func<IReadOnlyList<GXTarget>, bool> needsRefresh, Func<Task> refresh, TimeSpan refreshDelay) : IDisposable
 {
+    /// <summary>Protects pending changes and the shared refresh completion.</summary>
     private readonly Lock _gate = new();
+
+    /// <summary>Retains every distinct version until a refresh pass consumes it.</summary>
     private readonly Dictionary<(string Type, string? Source, string? Id, string? Version), GXTarget> _pending = [];
+
+    /// <summary>Bounds notification bursts without postponing a read indefinitely.</summary>
+    private readonly TimeSpan _refreshDelay = refreshDelay >= TimeSpan.Zero
+        ? refreshDelay : throw new ArgumentOutOfRangeException(nameof(refreshDelay));
+
+    /// <summary>Represents all reads required by the currently queued changes.</summary>
     private Task? _running;
+
+    /// <summary>Prevents reads after the owning view has been disposed.</summary>
     private bool _disposed;
 
+    /// <summary>Creates a coordinator that combines notifications dispatched in the same UI turn.</summary>
+    /// <param name="needsRefresh">Checks accumulated changes against the currently displayed data.</param>
+    /// <param name="refresh">Reads and applies changes selected for the current pass.</param>
+    public GXUpdateRefreshCoordinator(Func<IReadOnlyList<GXTarget>, bool> needsRefresh, Func<Task> refresh)
+        : this(needsRefresh, refresh, TimeSpan.Zero)
+    {
+    }
+
     /// <summary>Queues changes; overlapping callers share one task including any required follow-up read.</summary>
+    /// <param name="updates">Changes to combine with any pending refresh.</param>
+    /// <returns>The completion of all queued refresh passes.</returns>
     public Task RequestAsync(IEnumerable<GXTarget> updates)
     {
         ArgumentNullException.ThrowIfNull(updates);
@@ -73,15 +97,22 @@ public sealed class GXUpdateRefreshCoordinator(
         return result;
     }
 
+    /// <summary>Consumes notification batches serially and retains versions when a read fails.</summary>
+    /// <param name="completion">Completion shared by overlapping notification callers.</param>
+    /// <returns>The completion of the refresh loop.</returns>
     private async Task RunAsync(TaskCompletionSource completion)
     {
         GXTarget[] batch = [];
         try
         {
-            // Combine notifications dispatched in the same UI turn without a timer delay.
+            // Preserve immediate coalescing for views that do not request a window.
             await Task.Yield();
             while (true)
             {
+                if (_refreshDelay > TimeSpan.Zero)
+                {
+                    await Task.Delay(_refreshDelay);
+                }
                 lock (_gate)
                 {
                     if (_disposed || _pending.Count == 0)

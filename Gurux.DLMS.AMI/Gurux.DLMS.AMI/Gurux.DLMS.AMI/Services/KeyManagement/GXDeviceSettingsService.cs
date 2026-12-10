@@ -35,9 +35,19 @@ using Gurux.DLMS.AMI.Shared.Rest;
 namespace Gurux.DLMS.AMI.Server.Services.KeyManagement;
 
 /// <summary>Releases operational settings through Device responses after server-side authorization.</summary>
-public sealed class GXDeviceSettingsService(IDeviceRepository devices, IKeyManagementRepository keys, GXKeyAcquisitionService acquisition, GXPasswordChangeService? passwordChanges = null)
+/// <param name="devices">Current-user device repository.</param>
+/// <param name="keys">Current-user key-management repository.</param>
+/// <param name="acquisition">Authorizes and acquires current operational key material.</param>
+/// <param name="passwordChanges">Optional guard against uncertain meter passwords.</param>
+public sealed partial class GXDeviceSettingsService(IDeviceRepository devices, IKeyManagementRepository keys, GXKeyAcquisitionService acquisition, GXPasswordChangeService? passwordChanges = null)
 {
     /// <summary>Reads the caller-visible meter and fills secrets needed for its reading association.</summary>
+    /// <param name="principal">Current account authorized to use operational keys.</param>
+    /// <param name="id">Meter identifier.</param>
+    /// <param name="notification">Whether settings are for notification decryption.</param>
+    /// <param name="token">Cancels device and key reads.</param>
+    /// <param name="systemTitle">Optional notification source system title.</param>
+    /// <returns>The authorized meter snapshot with required operational secrets.</returns>
     public async Task<GXDevice> ReadAsync(ClaimsPrincipal principal, Guid id, bool notification, CancellationToken token, byte[]? systemTitle = null)
     {
         if (!notification && passwordChanges != null)
@@ -45,6 +55,20 @@ public sealed class GXDeviceSettingsService(IDeviceRepository devices, IKeyManag
             await passwordChanges.EnsureOrdinaryConnectionAllowedAsync(id, token);
         }
         var device = await devices.ReadAsync(id, null, token);
+        return await PopulateAsync(principal, device, notification, token, systemTitle);
+    }
+
+    /// <summary>Acquires current operational keys for a response-only device snapshot.</summary>
+    /// <param name="principal">Current account authorized to use the device keys.</param>
+    /// <param name="device">Response snapshot whose effective authentication is already selected.</param>
+    /// <param name="notification">Whether settings are for notification decryption.</param>
+    /// <param name="token">Cancels key acquisition.</param>
+    /// <param name="systemTitle">Optional notification source system title.</param>
+    /// <param name="connectionPassword">Optional password from an authorized task connection template.</param>
+    /// <returns>The response snapshot populated with permitted operational secrets.</returns>
+    private async Task<GXDevice> PopulateAsync(ClaimsPrincipal principal, GXDevice device, bool notification, CancellationToken token, byte[]? systemTitle = null, byte[]? connectionPassword = null)
+    {
+        var id = device.Id;
         var managers = GXDeviceSettingsKeys.CanUse(principal, allowLegacyDeviceView: true)
             ? await keys.ListAsync(new ListKeyManagements { Filter = new GXKeyManagement { Device = new GXDevice { Id = id } }, Select = ["KeyManagementKey"] }, null, token)
             : [];
@@ -63,7 +87,7 @@ public sealed class GXDeviceSettingsService(IDeviceRepository devices, IKeyManag
                 GXKeyPolicy.ValidateUse(result.Metadata, GXKeyPurpose.MacVerify, DateTimeOffset.UtcNow);
             }
             return result.Material;
-        }, token, systemTitle);
+        }, token, systemTitle, connectionPassword);
         return device;
     }
 
