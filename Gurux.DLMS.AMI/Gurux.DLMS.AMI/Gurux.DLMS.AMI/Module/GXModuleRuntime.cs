@@ -75,6 +75,8 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
     private bool _disposed;
     /// <summary>Prevents new module work while runtime shutdown is in progress.</summary>
     private bool _shuttingDown;
+    /// <summary>Shares one shutdown deadline between the hosted service and subsequent container disposal.</summary>
+    private Task? _shutdown;
     /// <summary>Completion signals for module installations currently in progress.</summary>
     private readonly Dictionary<string, TaskCompletionSource> _pendingInstallations = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Performs the  operation.</summary>
@@ -176,6 +178,8 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
         public bool ScopesCreated;
         /// <summary>Task representing asynchronous module cleanup, when started.</summary>
         public Task? Cleanup;
+        /// <summary>Last cleanup step reached, retained for shutdown timeout diagnostics.</summary>
+        public volatile string CleanupPhase = "Waiting for lifecycle gate";
         /// <summary>Task waiting for forced cancellation during module shutdown.</summary>
         public Task? ForcedSignal;
         /// <summary>Callback that releases the module load context during cleanup.</summary>
@@ -277,42 +281,74 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
             return _dependencyGraph.GetStopOrder(ids);
         }
     }
-    /// <summary>Performs the stop all operation.</summary>
-    /// <param name="token">Token used to cancel the operation.</param>
-    public async Task StopAllAsync(CancellationToken token = default)
+    /// <summary>Starts shutdown once, even when the host has already cancelled its wait.</summary>
+    /// <param name="token">Cancels only this caller's wait for shutdown.</param>
+    /// <returns>A task completing when cleanup finishes or the shared shutdown deadline expires.</returns>
+    public Task StopAllAsync(CancellationToken token = default)
     {
-        Task[] installations;
         lock (_sync)
         {
             _shuttingDown = true;
-            installations = [.. _pendingInstallations.Values.Select(p => p.Task)];
+            _shutdown ??= Task.Run(ShutdownAsync);
+            return _shutdown.WaitAsync(token);
         }
-        if (installations.Length != 0)
-        {
-            await Task.WhenAll(installations).WaitAsync(token);
-        }
+    }
 
-        string[] ids;
+    /// <summary>Stops independent dependency branches concurrently so a blocked worker cannot starve the others.</summary>
+    /// <returns>A task bounded by the configured module shutdown grace period.</returns>
+    private async Task ShutdownAsync()
+    {
+        _current.Value = null;
+        var timeout = TimeSpan.FromSeconds(configuration.GetValue("Modules:StopTimeoutSeconds", 30));
+        using var deadline = new CancellationTokenSource(timeout);
+        var shutdownToken = deadline.Token;
+        Task[] installations;
         lock (_sync)
         {
-            ids = _dependencyGraph.GetStopOrder(_entries.Keys);
+            installations = [.. _pendingInstallations.Values.Select(p => p.Task)];
         }
-
-        foreach (var id in ids)
+        try
         {
-            await StopAsync(id, cancellationToken: token);
-            Task? pending;
+            await Task.WhenAll(installations).WaitAsync(shutdownToken);
+            var stops = new Dictionary<string, Task>(StringComparer.OrdinalIgnoreCase);
             lock (_sync)
             {
-                pending = _entries.GetValueOrDefault(id)?.Cleanup;
+                foreach (string id in _dependencyGraph.GetStopOrder(_entries.Keys))
+                {
+                    var consumers = Task.WhenAll(_dependencyGraph.GetBlockingDependents(id)
+                        .Where(stops.ContainsKey).Select(dependent => stops[dependent]));
+                    stops.Add(id, Task.Run(async () =>
+                    {
+                        await consumers;
+                        await StopAsync(id, cancellationToken: shutdownToken);
+                        Task? cleanup;
+                        lock (_sync)
+                        {
+                            cleanup = _entries.GetValueOrDefault(id)?.Cleanup;
+                        }
+                        if (cleanup != null)
+                        {
+                            await cleanup.WaitAsync(shutdownToken);
+                        }
+                    }));
+                }
             }
-
-            if (pending != null)
+            await Task.WhenAll(stops.Values).WaitAsync(shutdownToken);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            KeyValuePair<string, Entry>[] pending;
+            lock (_sync)
             {
-                await pending.WaitAsync(token);
+                pending = [.. _entries];
+            }
+            foreach (var (id, entry) in pending)
+            {
+                _ = RequestForcedStopAsync(entry, id);
             }
         }
     }
+
     /// <summary>Initializes a module generation and publishes its services and approved routes after successful startup.</summary>
     /// <param name="module">Module instance whose registrations and lifecycle callbacks are invoked.</param>
     /// <param name="path">Main assembly path used to discover the generation's executable assets.</param>
@@ -900,7 +936,7 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
     {
         lock (_sync)
         {
-            if (!_entries.TryGetValue(id, out var entry) || entry.State != AmiModuleState.Active
+            if (_shuttingDown || !_entries.TryGetValue(id, out var entry) || entry.State != AmiModuleState.Active
                 || (generation != null && entry.Generation != generation))
             {
                 throw new LeaseUnavailableException($"Module {id} is not active.");
@@ -1336,10 +1372,11 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
             return File.ReadAllBytesAsync(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(entry.Path)!, fileName), ct);
         }, cancellationToken);
 
-    /// <summary>Performs the stop operation.</summary>
+    /// <summary>Withdraws a generation and waits for active calls and hosted services to finish.</summary>
     /// <param name="id">The item identifier.</param>
     /// <param name="waitTimeout">The wait timeout.</param>
     /// <param name="cancellationToken">Token used to cancel the operation.</param>
+    /// <returns>The final state, or Stopping while a caller or background worker still owns the generation.</returns>
     public async Task<AmiModuleState> StopAsync(string id, TimeSpan? waitTimeout = null, CancellationToken cancellationToken = default)
     {
         Entry? entry;
@@ -1352,7 +1389,7 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
             }
 
             entry.StopRequestedAt ??= DateTimeOffset.UtcNow;
-                    entry.State = AmiModuleState.Stopping;
+            entry.State = AmiModuleState.Stopping;
             entry.OwnedEndpoints.Clear();
             entry.Sources = [];
             _manifests[id] = entry.Manifest = entry.Manifest with
@@ -1400,8 +1437,7 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
         }
         catch (TimeoutException)
         {
-            SignalForcedCancellation(entry, id);
-            logger.LogWarning("Module {Id} has pending calls/cleanup and remains stopping.", id);
+            _ = RequestForcedStopAsync(entry, id);
             return AmiModuleState.Stopping;
         }
         return GetManifest(id)?.State ?? AmiModuleState.Stopped;
@@ -1421,21 +1457,29 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
         }
         catch (TimeoutException)
         {
-            SignalForcedCancellation(entry, id);
+            _ = RequestForcedStopAsync(entry, id);
         }
     }
     /// <summary>Marks shutdown as forced and signals the generation's forced-cancellation source while isolating callback failures.</summary>
     /// <param name="entry">Loaded module generation whose lifecycle resources and call counts are managed.</param>
     /// <param name="id">Stable identity of the record or module selected by this operation.</param>
-    private void SignalForcedCancellation(Entry entry, string id)
+    /// <returns>A task that observes callback failures without extending the shutdown deadline.</returns>
+    private async Task RequestForcedStopAsync(Entry entry, string id)
     {
         try
         {
             lock (_sync)
             {
+                if (entry.ForcedCancellation || entry.StoppedAt != null)
+                {
+                    return;
+                }
                 entry.ForcedCancellation = true;
+                logger.LogWarning("Module {Id} shutdown timed out with {Calls} active calls. Background services: {Workers}. Cleanup phase: {Phase}.",
+                    id, entry.Calls, string.Join(", ", SnapshotBackground(entry)), entry.CleanupPhase);
             }
-            entry.Forced.Cancel();
+            // Cancellation callbacks belong to the module and must not extend the host deadline.
+            await Task.WhenAll(entry.Lifetime.CancelAsync(), entry.Forced.CancelAsync());
         }
         catch (ObjectDisposedException)
         {
@@ -1504,12 +1548,31 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
                 logger.LogError("Module {Id} cleanup operation failed: {Message}", id, exception.Message);
             }
         }
-        // Request background shutdown before draining calls; one failing service cannot skip other cleanup.
-        await Task.WhenAll(entry.Drained.Task,
-            Task.WhenAll(entry.Background.Select(service => Attempt(() => service.StopAsync(CancellationToken.None)))));
+        entry.CleanupPhase = "Draining calls and stopping background services";
+        await Task.WhenAll(entry.Drained.Task, Task.WhenAll(entry.Background.Select(async service =>
+        {
+            await Attempt(() => service.StopAsync(entry.Forced.Token));
+            // BackgroundService.StopAsync can return before execution ends when its wait is cancelled.
+            // Retain the scopes and assembly until the actual worker no longer uses them.
+            if (service is BackgroundService { ExecuteTask: { IsCompleted: false } execution })
+            {
+                await Attempt(async () =>
+                {
+                    try
+                    {
+                        await execution;
+                    }
+                    catch (OperationCanceledException) when (entry.Lifetime.IsCancellationRequested)
+                    {
+                        // The worker acknowledged the generation stop request.
+                    }
+                });
+            }
+        })));
+        entry.CleanupPhase = "Stopping module";
         if (entry.ScopesCreated && entry.Module != null && entry.Started)
         {
-            await Attempt(() => entry.Module.StopAsync(entry.LifecycleScope.ServiceProvider.GetRequiredService<AmiModuleContext>(), CancellationToken.None));
+            await Attempt(() => entry.Module.StopAsync(entry.LifecycleScope.ServiceProvider.GetRequiredService<AmiModuleContext>(), entry.Forced.Token));
         }
 
         if (entry.ScopesCreated && entry.Module != null && entry.UninstallRequested && !failed)
@@ -1531,6 +1594,7 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
                 }
             });
         }
+        entry.CleanupPhase = "Disposing resources and scopes";
         foreach (var resource in entry.Owned)
         {
             await Attempt(() =>
@@ -1583,6 +1647,7 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
         entry.Json = new JsonSerializerOptions();
         entry.Lifetime.Dispose();
         entry.Forced.Dispose();
+        entry.CleanupPhase = "Unloading assembly";
         var unload = entry.Unload;
         entry.Unload = null;
         if (unload != null)
@@ -1650,7 +1715,6 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
             }
 
             _disposed = true;
-            _ = _entries.Keys.ToArray();
         }
         await StopAllAsync();
         await DisposeOwnedEventsAsync();

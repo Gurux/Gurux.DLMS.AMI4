@@ -57,7 +57,15 @@ internal sealed partial class GXModuleService
         GXModuleStartupCandidate Candidate);
 
     /// <inheritdoc />
-    public async Task QueueModuleUpdatesAsync(IReadOnlyList<GXModuleUpdatePackage> packages, CancellationToken cancellationToken = default)
+    public Task QueueModuleUpdatesAsync(IReadOnlyList<GXModuleUpdatePackage> packages, CancellationToken cancellationToken = default)
+        => QueueModuleUpdatesCoreAsync(packages, false, cancellationToken);
+
+    /// <summary>Validates and journals packages before handing off an upload or applying a catalog update.</summary>
+    /// <param name="packages">Packages to persist as one batch.</param>
+    /// <param name="defer">Returns after durable acceptance when the caller is an HTTP upload.</param>
+    /// <param name="cancellationToken">Cancels preparation before the batch is accepted.</param>
+    /// <returns>A task completing after handoff or inline application.</returns>
+    private async Task QueueModuleUpdatesCoreAsync(IReadOnlyList<GXModuleUpdatePackage> packages, bool defer, CancellationToken cancellationToken)
     {
         Task? invocationCompletion = null;
         var queued = await _pendingUpdates.QueueAsync(packages, cancellationToken, async (batch, token) =>
@@ -66,9 +74,9 @@ internal sealed partial class GXModuleService
             invocationCompletion = _runtime.GetCurrentInvocationCompletion(batch.RequiredActive.Concat(batch.Packages.Select(package => package.Id)));
             batch.State = "PendingApply";
         });
-        if (invocationCompletion != null)
+        if (defer || invocationCompletion != null)
         {
-            ScheduleLiveModuleUpdates(queued.Id, invocationCompletion);
+            ScheduleLiveModuleUpdates(queued.Id, invocationCompletion ?? Task.CompletedTask);
             return;
         }
         await ApplyLiveModuleUpdatesAsync(queued.Id, cancellationToken);

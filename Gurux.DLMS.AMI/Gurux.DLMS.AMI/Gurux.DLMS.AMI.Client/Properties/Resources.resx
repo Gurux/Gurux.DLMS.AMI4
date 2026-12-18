@@ -3225,6 +3225,9 @@
   <data name="ModuleUpdatesApplied" xml:space="preserve">
     <value>The module updates were applied successfully.</value>
   </data>
+  <data name="ModuleStopStillPending" xml:space="preserve">
+    <value>Settings were saved. The module is still stopping. Refresh the page to check its status.</value>
+  </data>
   <data name="ModuleUpdateFailed" xml:space="preserve">
     <value>Module update failed</value>
   </data>

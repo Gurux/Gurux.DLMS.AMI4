@@ -32,6 +32,7 @@ using Gurux.DLMS.AMI.Client.Shared;
 using Gurux.DLMS.AMI.Db;
 using Gurux.DLMS.AMI.Hubs;
 using Gurux.DLMS.AMI.Server.Internal;
+using Gurux.DLMS.AMI.Server.Services;
 using Gurux.DLMS.AMI.Server.Services.KeyManagement;
 using Gurux.DLMS.AMI.Shared;
 using Gurux.DLMS.AMI.Shared.DIs;
@@ -371,7 +372,7 @@ namespace Gurux.DLMS.AMI.Server.Repository
                 {
                     if (!manager.TableExist(transaction, type))
                     {
-                        changed.Add(new GXConfigurationTableChange { TableName = type.Name, Changes = ["Table is missing"] });
+                        changed.Add(new GXConfigurationTableChange { TableName = type.Name, Changes = [Properties.Resources.ResourceManager.GetString("SchemaTableMissing")!] });
                     }
                     else
                     {
@@ -381,6 +382,18 @@ namespace Gurux.DLMS.AMI.Server.Repository
                             changed.Add(new GXConfigurationTableChange { TableName = type.Name, Changes = pending });
                         }
                     }
+                }
+                foreach (var (table, index) in GXRedundantIndexMigration.Pending(connection, transaction))
+                {
+                    var change = changed.FirstOrDefault(item =>
+                        string.Equals(item.TableName, table, StringComparison.OrdinalIgnoreCase));
+                    if (change == null)
+                    {
+                        change = new GXConfigurationTableChange { TableName = table };
+                        changed.Add(change);
+                    }
+                    change.Changes = [.. change.Changes, string.Format(CultureInfo.CurrentCulture,
+                        Properties.Resources.ResourceManager.GetString("RemoveRedundantIndex")!, index)];
                 }
                 transaction.Commit();
             }

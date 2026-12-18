@@ -285,9 +285,12 @@ internal sealed partial class GXModuleService : IGXModuleService, IDisposable
                 await _runtime.UpdateSettingsAsync(module.Id, module.GetSettings(), cancellationToken);
                 return;
             }
-            await using var connection = await _dbFactory.GetConnectionAsync(cancellationToken);
-            var stored = await AmiModuleSettingsStorage.ReadModuleAsync(connection, module.Id, cancellationToken)
-                ?? throw new InvalidOperationException("Module does not exist.");
+            GXModule stored;
+            await using (var connection = await _dbFactory.GetConnectionAsync(cancellationToken))
+            {
+                stored = await AmiModuleSettingsStorage.ReadModuleAsync(connection, module.Id, cancellationToken)
+                    ?? throw new InvalidOperationException("Module does not exist.");
+            }
             module.SetSettings(AmiModuleSettingsStorage.PreserveState(module.Properties == null ? stored.GetSettings() : module.GetSettings(), stored.GetSettings()));
             var selected = _developmentModules.GetValueOrDefault(stored.Id);
             string selectedPath = selected.Path ?? ResolvePath(stored);
@@ -310,12 +313,12 @@ internal sealed partial class GXModuleService : IGXModuleService, IDisposable
                             ? instance.UpdateAsync(context, predecessor.Version ?? "0", ct)
                             : instance.InstallAsync(context, ct)
                         : null,
-                    beforePublish: ct =>
+                    beforePublish: async ct =>
                     {
                         ct.ThrowIfCancellationRequested();
                         stored.Icon = instance.Icon;
-                        connection.Update(GXUpdateArgs.Update(stored, m => m.Icon!));
-                        return Task.CompletedTask;
+                        await using var connection = await _dbFactory.GetConnectionAsync(ct);
+                        await connection.UpdateAsync(GXUpdateArgs.Update(stored, m => m.Icon!), ct);
                     });
             }
             catch
@@ -651,6 +654,24 @@ internal sealed partial class GXModuleService : IGXModuleService, IDisposable
     /// <inheritdoc />
     public async Task<List<GXModule>> AddModuleAsync(ClaimsPrincipal? user, string compressedFile, CancellationToken cancellationToken = default, string? expectedId = null)
     {
+        var result = await AddPackageAsync(user, compressedFile, expectedId, false, cancellationToken);
+        return [result.Module];
+    }
+
+    /// <inheritdoc />
+    public Task<(GXModule Module, bool Queued)> UploadModuleAsync(ClaimsPrincipal user, string compressedFile, CancellationToken cancellationToken)
+        => AddPackageAsync(user, compressedFile, null, true, cancellationToken);
+
+    /// <summary>Inspects one archive and installs it or prepares a replacement for an existing module.</summary>
+    /// <param name="user">Initiating user, or null for host installation.</param>
+    /// <param name="compressedFile">Package archive path.</param>
+    /// <param name="expectedId">Optional catalog identity to enforce.</param>
+    /// <param name="defer">Allows uploaded replacements to activate after the HTTP response.</param>
+    /// <param name="cancellationToken">Cancels package processing before handoff.</param>
+    /// <returns>The current module record and whether activation was deferred for the upload.</returns>
+    private async Task<(GXModule Module, bool Queued)> AddPackageAsync(ClaimsPrincipal? user, string compressedFile,
+        string? expectedId, bool defer, CancellationToken cancellationToken)
+    {
         string temporary = Path.Combine(Path.GetTempPath(), "GuruxModules", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temporary);
         try
@@ -691,19 +712,25 @@ internal sealed partial class GXModuleService : IGXModuleService, IDisposable
                 throw new InvalidOperationException($"The downloaded package does not match the requested module. Expected '{expectedId}', package declares '{selected.Module.Id}'.");
             }
 
+            GXModule? current;
             await using (var connection = await _dbFactory.GetConnectionAsync(cancellationToken))
             {
-                var current = await AmiModuleSettingsStorage.ReadModuleAsync(connection, selected.Module.Id, cancellationToken);
-                if (user != null && current != null && GXModuleInstallPlanner.IsInstalled(current))
-                {
-                    await QueueModuleUpdatesAsync([new(selected.Module.Id,
-                        GXModuleDependencyValidator.ReadCompatibilityVersion(selected.Module.GetType().Assembly), compressedFile,
-                        current.ReleaseVersion ?? current.Version, current.Name)], cancellationToken);
-                    return [await AmiModuleSettingsStorage.ReadModuleAsync(connection, selected.Module.Id, cancellationToken)
-                        ?? throw new InvalidOperationException(LiveUpdateMessage("ModuleUpdateRecordMissing"))];
-                }
+                current = await AmiModuleSettingsStorage.ReadModuleAsync(connection, selected.Module.Id, cancellationToken);
             }
-            return [await InstallCandidateAsync(user, selected.File, temporary, true, cancellationToken)];
+            if (user != null && current != null && GXModuleInstallPlanner.IsInstalled(current))
+            {
+                await QueueModuleUpdatesCoreAsync([new(selected.Module.Id,
+                    GXModuleDependencyValidator.ReadCompatibilityVersion(selected.Module.GetType().Assembly), compressedFile,
+                    current.ReleaseVersion ?? current.Version, current.Name)], defer, cancellationToken);
+                if (defer)
+                {
+                    return (current, true);
+                }
+                await using var updated = await _dbFactory.GetConnectionAsync(cancellationToken);
+                return (await AmiModuleSettingsStorage.ReadModuleAsync(updated, selected.Module.Id, cancellationToken)
+                    ?? throw new InvalidOperationException(LiveUpdateMessage("ModuleUpdateRecordMissing")), false);
+            }
+            return (await InstallCandidateAsync(user, selected.File, temporary, true, cancellationToken), false);
         }
         finally
         {

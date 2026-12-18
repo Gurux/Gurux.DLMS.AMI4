@@ -678,6 +678,8 @@ namespace Gurux.DLMS.AMI.Server
                         await t.RollbackAsync();
                         throw;
                     }
+                    // Older NuGet models still create the legacy indexes on a new database.
+                    GXRedundantIndexMigration.Apply(connection);
                     //Check that all tables exists.
                     TypeHelper.GetTypesFromNamespace(typeof(GXUser).Assembly, "Gurux.DLMS.AMI.Shared.DTOs")
                         .Concat([typeof(GXKeyAudit), typeof(GXKeyDeployment), typeof(GXPasswordChangeRecord), typeof(GXPasswordChangeLock)])
@@ -720,7 +722,7 @@ namespace Gurux.DLMS.AMI.Server
         }
 
         /// <summary>
-        /// Creates missing database tables, updates existing table schemas and ensures default configuration entries.
+        /// Creates missing tables, updates schemas, removes redundant indexes and ensures default configuration entries.
         /// </summary>
         /// <param name="connection">The database connection to update, or <see langword="null"/> to skip the update.</param>
         /// <param name="logger">The logger that reports table creation when information logging is enabled.</param>
@@ -763,6 +765,7 @@ namespace Gurux.DLMS.AMI.Server
                     throw;
                 }
                 GXWorkflowPublication.Ensure(connection);
+                GXRedundantIndexMigration.Apply(connection);
                 MenuRepository.EnsureConfigurationMenuAsync(connection).GetAwaiter().GetResult();
             }
         }

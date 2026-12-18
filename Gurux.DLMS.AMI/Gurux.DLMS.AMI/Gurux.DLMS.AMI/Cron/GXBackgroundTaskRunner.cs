@@ -64,7 +64,7 @@ public sealed class GXBackgroundTaskRunner(IServiceProvider serviceProvider,
     {
         public required GXBackgroundTaskStatus Status;
         public required ClaimsPrincipal User;
-        public required GXBackgroundTaskRegistration Registration;
+        public required GXBackgroundTaskRegistration? Registration;
         public CancellationToken Cancellation;
         public Exception? Failure;
         public string[] Recipients = [];
@@ -112,10 +112,28 @@ public sealed class GXBackgroundTaskRunner(IServiceProvider serviceProvider,
         return run.Status.RunId;
     }
 
-    async Task<Run> EnqueueAsync(string taskId, ClaimsPrincipal user, CancellationToken cancellationToken,
-        CancellationToken enqueueCancellation)
+    /// <summary>Queues a server-created task with per-request data under the initiating user's identity.</summary>
+    /// <param name="registration">Resolver for this execution only.</param>
+    /// <param name="user">Authenticated task owner.</param>
+    /// <param name="token">Cancels acceptance without cancelling an accepted task.</param>
+    /// <returns>The identifier used to track completion.</returns>
+    internal async Task<Guid> StartRequestAsync(GXBackgroundTaskRegistration registration, ClaimsPrincipal user, CancellationToken token)
     {
-        if (!_tasks.TryGetValue(taskId, out var task))
+        token.ThrowIfCancellationRequested();
+        return (await EnqueueAsync(registration.TaskId, user, CancellationToken.None, token, registration)).Status.RunId;
+    }
+
+    /// <summary>Captures an authorized execution and publishes it to the worker queue.</summary>
+    /// <param name="taskId">Status and notification task identifier.</param>
+    /// <param name="user">Authenticated task owner.</param>
+    /// <param name="cancellationToken">Execution cancellation token.</param>
+    /// <param name="enqueueCancellation">Cancellation before publication.</param>
+    /// <param name="task">Optional resolver carrying data for this run.</param>
+    /// <returns>The queued execution.</returns>
+    private async Task<Run> EnqueueAsync(string taskId, ClaimsPrincipal user, CancellationToken cancellationToken,
+        CancellationToken enqueueCancellation, GXBackgroundTaskRegistration? task = null)
+    {
+        if (task == null && !_tasks.TryGetValue(taskId, out task))
         {
             throw new ArgumentException("Unknown background task.", nameof(taskId));
         }
@@ -134,14 +152,14 @@ public sealed class GXBackgroundTaskRunner(IServiceProvider serviceProvider,
         }
         // Capture all recipients before publishing queued work. A queued run can be
         // cancelled by shutdown without ever entering the execution/user scope.
-        List<string> administrators;
+        ClaimsPrincipal admin;
         await using (var connection = await _dbFactory.GetConnectionAsync(enqueueCancellation))
         {
-            var admin = await ServerSettings.GetDefaultAdminUserAsync(connection)
+            admin = await ServerSettings.GetDefaultAdminUserAsync(connection)
                 ?? throw new InvalidOperationException("No administrator is available for background task notifications.");
-            administrators = await _serviceProvider.RunAsUserAsync(admin, async services =>
-                await services.GetRequiredService<IUserRepository>().GetUserIdsInRoleAsync([GXRoles.Admin]), enqueueCancellation);
         }
+        var administrators = await _serviceProvider.RunAsUserAsync(admin, async services =>
+            await services.GetRequiredService<IUserRepository>().GetUserIdsInRoleAsync([GXRoles.Admin]), enqueueCancellation);
         enqueueCancellation.ThrowIfCancellationRequested();
         lock (_gate)
         {
@@ -215,15 +233,17 @@ public sealed class GXBackgroundTaskRunner(IServiceProvider serviceProvider,
                     await _serviceProvider.RunAsUserAsync(run.User, async services =>
                     {
                         cancellation.Token.ThrowIfCancellationRequested();
+                        GXBackgroundTaskRegistration registration;
                         lock (_gate)
                         {
                             if (run.Status.FinishedAt != null) {
                                 return;
                             }
                             run.Status = run.Status with { State = BackgroundTaskState.Running, StartedAt = _clock.GetUtcNow() };
+                            registration = run.Registration ?? throw new InvalidOperationException("Missing background task registration.");
                             Notify(run, GXCronNotifications.Started);
                         }
-                        var task = run.Registration.Resolve(services);
+                        var task = registration.Resolve(services);
                         if (task.TaskId != run.Status.TaskId)
                         {
                             throw new InvalidOperationException("Background task registration does not match its handler.");
@@ -290,6 +310,8 @@ public sealed class GXBackgroundTaskRunner(IServiceProvider serviceProvider,
                 run.User = new ClaimsPrincipal();
                 run.Cancellation = default;
             }
+            // Completed status history must not retain uploaded settings or other request data.
+            run.Registration = null;
             _completed.Enqueue(run.Status.RunId);
             // Keep completed status history bounded by both age and count.
             Prune();

@@ -248,8 +248,12 @@ namespace Gurux.DLMS.AMI.Server.Repository
                         return Forbid();
                     }
                 }
-                List<GXModule> modules = await _moduleService.AddModuleAsync(User, zip, cancellationToken);
-                res.Modules = [.. modules];
+                var upload = await _moduleService.UploadModuleAsync(User, zip, cancellationToken);
+                res.Modules = [upload.Module];
+                if (upload.Queued)
+                {
+                    return Accepted(res);
+                }
                 var pending = await HttpContext.RequestServices.GetRequiredService<Gurux.DLMS.AMI.Server.Module.GXModulePendingUpdates>().ReadAsync(cancellationToken);
                 res.Restart = pending?.State == "PendingRestart" && res.Modules.Any(module => pending.Packages.Any(package => package.Id == module.Id));
                 return res;
@@ -290,19 +294,14 @@ namespace Gurux.DLMS.AMI.Server.Repository
             //Installation and lifecycle state are server-owned; only Enabled is a deployment choice.
             request.Module.Status = module.Status;
             request.Module.RuntimeState = module.RuntimeState;
-            // Saving an enabled failed/stopped module also retries startup.
-            if (request.Module.Enabled.HasValue && (module.Enabled != request.Module.Enabled ||
-                request.Module.Enabled == true && module.RuntimeState is null or (byte)AmiModuleState.Failed or (byte)AmiModuleState.Stopped))
+            var requested = request.Module;
+            if (Module.GXModuleLifecycleTask.RequiresChange(module, requested.Enabled))
             {
-                if (request.Module.Enabled.Value)
-                {
-                    module.Properties = request.Module.Properties;
-                    await _moduleService.EnableModuleAsync(User, module, cancellationToken);
-                }
-                else
-                {
-                    await _moduleService.DisableModuleAsync(User, request.Module, cancellationToken);
-                }
+                var runner = HttpContext.RequestServices.GetRequiredService<GXBackgroundTaskRunner>();
+                var registration = new GXBackgroundTaskRegistration(GXModuleSaveResponse.TaskId,
+                    services => new Module.GXModuleLifecycleTask(services, requested));
+                var runId = await runner.StartRequestAsync(registration, User, cancellationToken);
+                return Accepted(new GXModuleSaveResponse { RunId = runId });
             }
             //Update module settings.
             await _moduleService.UpdateModuleSettingsAsync(request.Module, cancellationToken);

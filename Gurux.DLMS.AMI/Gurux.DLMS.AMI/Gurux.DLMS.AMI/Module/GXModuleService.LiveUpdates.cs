@@ -125,7 +125,7 @@ internal sealed partial class GXModuleService
     {
         using var mutation = await LockModuleChangesAsync(ct);
         var batch = await _pendingUpdates.ReadAsync(ct);
-        if (batch?.Id != batchId || batch.State is not ("PendingRestart" or "PendingApply"))
+        if (batch?.Id != batchId || batch.State != "PendingApply")
         {
             return true;
         }
@@ -147,12 +147,13 @@ internal sealed partial class GXModuleService
                 }
             }
         }
-        // Persist predecessors before stopping any generation so a process exit remains recoverable.
-        batch.State = "Applying";
-        await _pendingUpdates.SaveAsync(batch, ct);
         try
         {
-            await StopUpdatedModulesAsync(affected, allowFailed: false, ct);
+            if (!await PrepareLiveSwitchAsync(_runtime, _pendingUpdates, batch, affected, ct))
+            {
+                _logger.LogWarning("Module batch {Id} requires a restart because cleanup is still running. No package was replaced.", batch.Id);
+                return true;
+            }
             await SelectPreparedPackagesAsync(batch, prepared, ct);
             await ActivateUpdatedModulesAsync(batch, affected, runUpdateLifecycle: true, ct);
             VerifyUpdatedModules(batch.RequiredActive);
@@ -164,7 +165,11 @@ internal sealed partial class GXModuleService
         {
             _logger.LogError(error, "Live module batch {Id} failed; restoring predecessor packages", batch.Id);
             // A cancelled request must not leave the live graph stopped or partially replaced.
-            await StopUpdatedModulesAsync(affected, allowFailed: true, CancellationToken.None);
+            if (!await StopUpdatedModulesAsync(_runtime, affected, allowFailed: true, CancellationToken.None))
+            {
+                // A partially activated graph must be rolled back before the next startup.
+                throw new InvalidOperationException(LiveUpdateMessage("ModuleUpdateStopIncomplete"), error);
+            }
             await RestorePredecessorsAsync(batch, CancellationToken.None);
             await ActivateUpdatedModulesAsync(batch, previouslyActive, runUpdateLifecycle: false, CancellationToken.None);
             VerifyUpdatedModules(previouslyActive);
@@ -180,23 +185,57 @@ internal sealed partial class GXModuleService
         return true;
     }, token);
 
-    /// <summary>Stops affected consumers before providers and refuses package changes while cleanup remains pending.</summary>
-    /// <param name="ids">Module identities selected for shutdown.</param>
-    /// <param name="allowFailed">Whether failed replacement generations may finish cleanup before predecessor recovery.</param>
-    /// <param name="token">Cancels waiting for generation cleanup.</param>
-    /// <returns>A task that completes after every selected generation has stopped successfully.</returns>
-    /// <exception cref="InvalidOperationException">A generation is still stopping or failed during cleanup.</exception>
-    private async Task StopUpdatedModulesAsync(IEnumerable<string> ids, bool allowFailed, CancellationToken token)
+    /// <summary>Records the recovery boundary between draining old modules and changing installed packages.</summary>
+    /// <param name="runtime">Runtime containing the old generations.</param>
+    /// <param name="journal">Journal locked by the live update operation.</param>
+    /// <param name="batch">Validated packages and predecessor snapshots.</param>
+    /// <param name="affected">Modules and their affected consumers.</param>
+    /// <param name="token">Cancels the live stop attempt.</param>
+    /// <returns>True only after every old generation stopped and rollback data was durably recorded.</returns>
+    internal static async Task<bool> PrepareLiveSwitchAsync(GXModuleRuntime runtime, GXModulePendingUpdates journal,
+        GXModulePendingBatch batch, IEnumerable<string> affected, CancellationToken token)
     {
-        foreach (var id in _runtime.GetRemovalOrder(ids))
+        // PendingApply remains safe across process exit while only the in-memory graph changes.
+        bool stopped = await StopUpdatedModulesAsync(runtime, affected, allowFailed: false, token);
+        batch.State = stopped ? "Applying" : "PendingRestart";
+        await journal.SaveAsync(batch, CancellationToken.None);
+        return stopped;
+    }
+
+    /// <summary>Stops affected consumers before providers without retrying a generation still draining calls.</summary>
+    /// <param name="runtime">Host that owns the affected generations.</param>
+    /// <param name="ids">Module identities selected for shutdown.</param>
+    /// <param name="allowFailed">Allows failed replacement generations to finish cleanup during recovery.</param>
+    /// <param name="token">Cancels waiting for generation cleanup.</param>
+    /// <returns>False when the caller must defer package changes until a fresh process starts.</returns>
+    /// <exception cref="InvalidOperationException">A previously healthy generation failed during cleanup.</exception>
+    private static async Task<bool> StopUpdatedModulesAsync(GXModuleRuntime runtime, IEnumerable<string> ids,
+        bool allowFailed, CancellationToken token)
+    {
+        foreach (var id in runtime.GetRemovalOrder(ids))
         {
-            var previousState = _runtime.GetManifest(id)?.State;
-            var state = await _runtime.StopAsync(id, cancellationToken: token);
-            if (state == AmiModuleState.Stopping || (state == AmiModuleState.Failed && previousState != AmiModuleState.Failed && !allowFailed))
+            var previousState = runtime.GetManifest(id)?.State;
+            AmiModuleState state;
+            try
+            {
+                state = await runtime.StopAsync(id, cancellationToken: token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested &&
+                runtime.GetState(id) == AmiModuleState.Stopping)
+            {
+                // A disconnected request must not retry a stop that is already in progress.
+                return false;
+            }
+            if (state == AmiModuleState.Stopping)
+            {
+                return false;
+            }
+            if (state == AmiModuleState.Failed && previousState != AmiModuleState.Failed && !allowFailed)
             {
                 throw new InvalidOperationException(LiveUpdateMessage("ModuleUpdateStopIncomplete"));
             }
         }
+        return true;
     }
 
     /// <summary>Rejects activation that returned after an immediate background-service failure.</summary>

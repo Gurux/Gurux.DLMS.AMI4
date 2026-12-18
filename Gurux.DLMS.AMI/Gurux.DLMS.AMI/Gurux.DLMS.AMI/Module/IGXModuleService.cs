@@ -44,6 +44,14 @@ public interface IGXModuleService
     /// <param name="expectedId">The expected id.</param>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1068:CancellationToken parameters must come last", Justification = "The existing parameter order is retained for source compatibility with modules and callers.")]
     Task<List<GXModule>> AddModuleAsync(ClaimsPrincipal? user, string compressedFile, CancellationToken cancellationToken = default, string? expectedId = null);
+
+    /// <summary>Installs a new upload or journals an installed module replacement for background activation.</summary>
+    /// <param name="user">Authenticated uploader.</param>
+    /// <param name="compressedFile">Temporary uploaded archive.</param>
+    /// <param name="cancellationToken">Cancels upload processing before acceptance.</param>
+    /// <returns>The installed module and whether a replacement was queued.</returns>
+    Task<(GXModule Module, bool Queued)> UploadModuleAsync(ClaimsPrincipal user, string compressedFile, CancellationToken cancellationToken);
+
     /// <summary>Performs the enable module operation.</summary>
     /// <param name="user">The user.</param>
     /// <param name="module">The module.</param>

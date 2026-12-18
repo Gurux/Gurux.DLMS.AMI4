@@ -1632,4 +1632,10 @@
   <data name="CommunityManufacturerLookupFailed" xml:space="preserve"><value>The Gurux FLAG directory could not be reached. Try again.</value></data>
   <data name="CommunityManufacturerRequired" xml:space="preserve"><value>Search for and select a manufacturer from the Gurux FLAG directory before continuing.</value></data>
   <data name="InvalidCommunityDeviceTemplate" xml:space="preserve"><value>Invalid community device template.</value></data>
+  <data name="SchemaTableMissing" xml:space="preserve">
+    <value>The table is missing.</value>
+  </data>
+  <data name="RemoveRedundantIndex" xml:space="preserve">
+    <value>Remove index {0} because a unique index already covers its key.</value>
+  </data>
 </root>

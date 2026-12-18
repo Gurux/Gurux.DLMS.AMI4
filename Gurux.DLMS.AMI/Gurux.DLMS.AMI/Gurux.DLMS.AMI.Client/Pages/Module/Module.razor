@@ -229,8 +229,18 @@
         }
     }
 
+    /// <summary>Prevents another submission while this editor awaits a save or deployment change.</summary>
+    private bool _saving;
+
+    /// <summary>Saves the editor and follows any accepted module lifecycle operation.</summary>
+    /// <returns>A task completing after the persisted state is reloaded or an error is reported.</returns>
     public async Task OnSave()
     {
+        if (_saving)
+        {
+            return;
+        }
+        _saving = true;
         HttpResponseMessage response;
         try
         {
@@ -255,6 +265,13 @@
                 content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
                 response = await Http.PostAsync("api/Module/Add", content);
                 await response.EnsureSuccessAsync(default);
+                if (response.StatusCode == System.Net.HttpStatusCode.Accepted)
+                {
+                    // The modules list tracks the accepted batch and reloads after activation.
+                    FormContext.MarkAsUnmodified();
+                    ClientHelpers.NavigateToLastPage(NavigationManager);
+                    return;
+                }
                 AddModuleResponse? ret = await response.Content.ReadFromJsonAsync<AddModuleResponse>();
                 if (ret?.Restart == true)
                 {
@@ -290,36 +307,86 @@
                     await _module.NotifySavedAsync();
                 }
                 UpdateModule req = new UpdateModule() { Module = Active };
-                await Http.PostAsJson<UpdateModuleResponse>
-                    ("api/Module/Update", req);
+                var result = await Http.PostAsJson<GXModuleSaveResponse>
+                    ("api/Module/Update", req, _lifetime.Token);
+                if (result.RunId is Guid runId)
+                {
+                    await Services.GetRequiredService<GXBackgroundTaskNotifications>()
+                        .WaitForCompletionAsync(runId, GXModuleSaveResponse.TaskId, _lifetime.Token);
+                }
                 // Saving rotates property concurrency tokens, including when only Enabled
                 // changed. Keep the form's model instance, but use the persisted versions
                 // before the newly activated settings editor can issue another save.
-                var saved = (await Http.GetFromJsonAsync<GetModuleResponse>(
-                    "api/Module?id=" + Uri.EscapeDataString(Active.Id), _lifetime.Token))?.Item
+                var moduleUrl = "api/Module?id=" + Uri.EscapeDataString(Active.Id);
+                var saved = (await Http.GetFromJsonAsync<GetModuleResponse>(moduleUrl, _lifetime.Token))?.Item
                     ?? throw new InvalidOperationException(Properties.Resources.InvalidTarget);
+                // Bound only the extra wait after the server has persisted the deployment choice.
+                if (result.RunId.HasValue && saved.RuntimeState == (byte)AmiModuleState.Stopping)
+                {
+                    using var wait = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+                    wait.CancelAfter(TimeSpan.FromSeconds(30));
+                    try
+                    {
+                        do
+                        {
+                            await Task.Delay(TimeSpan.FromSeconds(2), wait.Token);
+                            saved = (await Http.GetFromJsonAsync<GetModuleResponse>(moduleUrl, wait.Token))?.Item
+                                ?? throw new InvalidOperationException(Properties.Resources.InvalidTarget);
+                        }
+                        while (saved.RuntimeState == (byte)AmiModuleState.Stopping);
+                    }
+                    catch (OperationCanceledException) when (wait.IsCancellationRequested && !_lifetime.IsCancellationRequested)
+                    {
+                        // Keep the latest concurrency stamp while the server drains pending calls.
+                    }
+                }
                 Active.Properties = saved.Properties;
                 Active.ConcurrencyStamp = saved.ConcurrencyStamp;
                 Active.Updated = saved.Updated;
                 Active.Enabled = saved.Enabled;
                 Active.Status = saved.Status;
                 Active.RuntimeState = saved.RuntimeState;
+                if (result.RunId.HasValue && saved.RuntimeState == (byte)AmiModuleState.Failed)
+                {
+                    throw new InvalidOperationException(Properties.Resources.ModuleUpdateFailed);
+                }
                 FormContext.MarkAsUnmodified();
-                _notificationService?.Add(new GXNotificationItem(Gurux.UI.Components.Enums.NotificationLevel.Information, Properties.Resources.SettingsSaved, string.Empty, Closable: true));
+                if (saved.RuntimeState == (byte)AmiModuleState.Stopping)
+                {
+                    _notificationService?.Add(new GXNotificationItem(Gurux.UI.Components.Enums.NotificationLevel.Warning,
+                        Properties.Resources.ResourceManager.GetString("ModuleStopStillPending")!, string.Empty, Closable: true));
+                }
+                else
+                {
+                    _notificationService?.Add(new GXNotificationItem(Gurux.UI.Components.Enums.NotificationLevel.Information, Properties.Resources.SettingsSaved, string.Empty, Closable: true));
+                }
             }
             else
             {
                 throw new Exception(Properties.Resources.InvalidTarget);
             }
             await Loader.RefreshAsync(_lifetime.Token);
+            // The save callback belongs to the layout menu, so refresh the editor's cascading tab values explicitly.
+            if (!_disposed)
+            {
+                await InvokeAsync(StateHasChanged);
+            }
         }
         catch (AccessTokenNotAvailableException exception)
         {
             exception.Redirect();
         }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            // Leaving the editor stops polling while the server finishes the accepted change.
+        }
         catch (Exception ex)
         {
             _notificationService?.ReportError(ex, "Pages/Module/ModuleGeneral.OnSave");
+        }
+        finally
+        {
+            _saving = false;
         }
     }
     private async Task OnCancel()

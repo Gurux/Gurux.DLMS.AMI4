@@ -2994,6 +2994,15 @@ namespace Gurux.DLMS.AMI.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Remove index {0} because a unique index already covers its key..
+        /// </summary>
+        public static string RemoveRedundantIndex {
+            get {
+                return ResourceManager.GetString("RemoveRedundantIndex", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Report.
         /// </summary>
         public static string Report {
@@ -3369,6 +3378,15 @@ namespace Gurux.DLMS.AMI.Properties {
         public static string ScheduleUpdated {
             get {
                 return ResourceManager.GetString("ScheduleUpdated", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The table is missing..
+        /// </summary>
+        public static string SchemaTableMissing {
+            get {
+                return ResourceManager.GetString("SchemaTableMissing", resourceCulture);
             }
         }
         

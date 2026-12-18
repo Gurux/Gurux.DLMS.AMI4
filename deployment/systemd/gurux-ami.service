@@ -15,7 +15,8 @@ Environment=HOME=/var/lib/gurux-ami
 Environment=XDG_DATA_HOME=/var/lib/gurux-ami
 # Persistent content root keeps Modules and relative data paths outside releases.
 ExecStart=/usr/bin/dotnet /srv/gurux-ami/current/Gurux.DLMS.AMI.dll --contentRoot /var/lib/gurux-ami --webroot /srv/gurux-ami/current/wwwroot
-Restart=on-failure
+# The AMI restart endpoint requests a clean shutdown after sending its response.
+Restart=always
 RestartSec=5
 TimeoutStopSec=90
 
