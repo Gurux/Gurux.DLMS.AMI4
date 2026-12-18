@@ -14,7 +14,7 @@
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Gurux.DLMS.AMI.Services" Version="4.1.2612.1801" />
-        <PackageReference Include="Gurux.Service" Version="3.0.2612.1801" Condition="'$(GuruxServiceProject)' == ''" />
+        <PackageReference Include="Gurux.Service" Version="3.0.2612.1802" Condition="'$(GuruxServiceProject)' == ''" />
         <ProjectReference Include="$(GuruxSharedProject)" Condition="'$(GuruxSharedProject)' != ''" />
         <ProjectReference Include="$(GuruxServiceProject)" Condition="'$(GuruxServiceProject)' != ''" />
         <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
