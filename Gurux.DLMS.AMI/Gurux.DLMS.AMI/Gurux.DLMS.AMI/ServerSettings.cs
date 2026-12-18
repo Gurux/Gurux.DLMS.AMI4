@@ -263,44 +263,53 @@ namespace Gurux.DLMS.AMI.Server
             services.AddScoped<GXAccountRegistrationPolicy>();
         }
 
-        /// <summary>
-        /// Get connection pool size from the database.
-        /// </summary>
-        /// <param name="connection">Connection</param>
-        /// <returns>Connection pool size.</returns>
-        private static int GetConnectionPoolSize(GXDbConnection connection)
+        /// <summary>Opens the bootstrap session and releases it if provider or ORM initialization fails.</summary>
+        /// <param name="provider">New provider connection owned by this initialization attempt.</param>
+        /// <returns>The open ORM connection whose ownership passes to the caller.</returns>
+        private static async Task<GXDbConnection> OpenBootstrapAsync(System.Data.Common.DbConnection provider)
         {
-            GXSchemaManager manager = new(connection);
-            if (!manager.TableExist<GXConfiguration>())
-            {
-                return Environment.ProcessorCount * 8;
-            }
-            var args = GXSelectArgs.Select<GXConfiguration>(s => s.Settings!, w => w.Name == GXConfigurations.System);
             try
             {
-                GXConfiguration? conf = connection.SingleOrDefault<GXConfiguration>(args);
-                if (conf == null || string.IsNullOrEmpty(conf.Settings))
-                {
-                    return Environment.ProcessorCount * 8;
-                }
-                SystemSettings? settings = JsonSerializer.Deserialize<SystemSettings>(conf.Settings);
-                if (settings == null)
-                {
-                    return Environment.ProcessorCount * 8;
-                }
-                return settings.PoolSize;
+                await provider.OpenAsync();
+                return new GXDbConnection(provider, null);
             }
-            catch (Exception)
+            catch
             {
-                return Environment.ProcessorCount * 8;
+                await provider.DisposeAsync();
+                throw;
             }
         }
 
-        /// <summary>
-        /// Connect to the database.
-        /// </summary>
-        /// <param name="builder"></param>
-        /// <param name="logger">The logger.</param>
+        /// <summary>Reads the persisted connection budget before configuring the runtime provider pool.</summary>
+        /// <param name="connection">Bootstrap connection used to read system settings.</param>
+        /// <returns>The positive configured budget or the factory default during installation or recovery.</returns>
+        private static int GetConnectionPoolSize(GXDbConnection connection)
+        {
+            GXSchemaManager manager = new(connection);
+            if (manager.TableExist<GXConfiguration>())
+            {
+                var args = GXSelectArgs.Select<GXConfiguration>(s => s.Settings!, w => w.Name == GXConfigurations.System);
+                try
+                {
+                    string? json = connection.SingleOrDefault<GXConfiguration>(args)?.Settings;
+                    if (!string.IsNullOrEmpty(json) &&
+                        JsonSerializer.Deserialize<SystemSettings>(json) is { PoolSize: > 0 } system)
+                    {
+                        return system.PoolSize;
+                    }
+                }
+                catch (Exception)
+                {
+                    // Initial installation and upgrades can precede a readable system configuration.
+                }
+            }
+            return SqlConnectionFactory.DefaultMaxPoolSize;
+        }
+
+        /// <summary>Initializes the database and registers provider settings for EF and ORM operations.</summary>
+        /// <param name="builder">Host supplying configuration and receiving database registrations.</param>
+        /// <param name="logger">Reports initialization progress without connection credentials.</param>
+        /// <returns>The caller-owned bootstrap connection or null when the database is disabled.</returns>
         internal static async Task<GXDbConnection?> ConnectToDatabase(WebApplicationBuilder builder, ILogger<GXConfiguration> logger)
         {
             // Add services to the container.
@@ -321,10 +330,7 @@ namespace Gurux.DLMS.AMI.Server
                 {
                     logger.LogDebug("{Message}", string.Format(System.Globalization.CultureInfo.InvariantCulture, ServerHelpers.GetInvariantString(nameof(Properties.Resources.DatabaseType)), type));
                 }
-                if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
-                {
-                    logger.LogDebug("{Message}", string.Format(System.Globalization.CultureInfo.InvariantCulture, ServerHelpers.GetInvariantString(nameof(Properties.Resources.Connecting)), settings));
-                }
+
             }
             int connectionCount;
             GXDbConnection? connection = null;
@@ -332,140 +338,156 @@ namespace Gurux.DLMS.AMI.Server
             builder.Services.AddSingleton<GXSqlLoggingInterceptor>();
             builder.Services.AddSingleton<GXSqlEvents>();
             builder.Services.AddSingleton<IGXAmiSqlEvents>(sp => sp.GetRequiredService<GXSqlEvents>());
-            if (disabled || string.IsNullOrEmpty(type))
+            try
             {
-                //Gurux.DLMS.AMI DB is defined elsewhere.
-            }
-            else if (string.Compare(type, "Oracle", true) == 0)
-            {
-                connection = new GXDbConnection(new OracleConnection(settings), null);
-                connectionCount = GetConnectionPoolSize(connection);
-                builder.Services.AddDbContextPool<ApplicationDbContext>((sp, options) =>
+                if (disabled || string.IsNullOrEmpty(type))
                 {
-                    var interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>();
-                    options.UseOracle(settings)
-                    .AddInterceptors(interceptor);
-                },
-                poolSize: connectionCount);
-                builder.Services.AddSingleton<IDbConnectionFactory>(sp =>
+                    //Gurux.DLMS.AMI DB is defined elsewhere.
+                }
+                else if (string.Compare(type, "Oracle", true) == 0)
                 {
-                    return new SqlConnectionFactory(DatabaseType.Oracle, settings)
+                    connection = await OpenBootstrapAsync(new OracleConnection(settings));
+                    connectionCount = GetConnectionPoolSize(connection);
+                    var factory = new SqlConnectionFactory(DatabaseType.Oracle, settings)
                     {
                         MaxPoolSize = connectionCount,
-                        QueryCache = new GXQueryCache(TimeSpan.FromMinutes(10), DatabaseType.Oracle),
-                        Interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>()
+                        QueryCache = new GXQueryCache(TimeSpan.FromMinutes(10), DatabaseType.Oracle)
                     };
-                });
-
-            }
-            else if (string.Compare(type, "MSSQL", true) == 0)
-            {
-                connection = new GXDbConnection(new SqlConnection(settings), null);
-                connectionCount = GetConnectionPoolSize(connection);
-                builder.Services.AddDbContextPool<ApplicationDbContext>((sp, options) =>
-                  {
-                      var interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>();
-                      options.UseSqlServer(settings)
-                      .AddInterceptors(interceptor);
-                  },
-                poolSize: connectionCount);
-                builder.Services.AddSingleton<IDbConnectionFactory>(sp =>
-                {
-                    return new SqlConnectionFactory(DatabaseType.MSSQL, settings)
+                    builder.Services.AddDbContextPool<ApplicationDbContext>((sp, options) =>
                     {
-                        MaxPoolSize = connectionCount,
-                        QueryCache = new GXQueryCache(TimeSpan.FromMinutes(10), DatabaseType.MSSQL),
-                        Interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>()
-                    };
-                });
-            }
-            else if (string.Compare(type, "MySQL", true) == 0)
-            {
-                connection = new GXDbConnection(new MySqlConnection(settings), null);
-                connectionCount = GetConnectionPoolSize(connection);
-                builder.Services.AddDbContextPool<ApplicationDbContext>((sp, options) =>
-                {
-                    var interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>();
-                    options.UseMySQL(settings)
-                    .AddInterceptors(interceptor);
-                },
-                poolSize: connectionCount);
-                builder.Services.AddSingleton<IDbConnectionFactory>(sp =>
-                {
-                    return new SqlConnectionFactory(DatabaseType.MySQL, settings)
+                        var interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>();
+                        options.UseOracle(factory.ConnectionSettings)
+                        .AddInterceptors(interceptor);
+                    },
+                    poolSize: connectionCount);
+                    builder.Services.AddSingleton<IDbConnectionFactory>(sp =>
                     {
-                        MaxPoolSize = connectionCount,
-                        QueryCache = new GXQueryCache(TimeSpan.FromMinutes(10), DatabaseType.MySQL),
-                        Interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>()
-                    };
-                });
-            }
-            else if (string.Compare(type, "SQLite", true) == 0)
-            {
-                // SQLite table rebuilds require foreign keys disabled before the schema transaction starts.
-                // This connection is used only for initialization; regular connections retain enforcement.
-                var sqliteSettings = new SqliteConnectionStringBuilder(settings) { ForeignKeys = false };
-                sqliteInitializationConnection = new SqliteConnection(sqliteSettings.ConnectionString);
-                connection = new GXDbConnection(sqliteInitializationConnection, null);
-                connectionCount = GetConnectionPoolSize(connection);
-                builder.Services.AddDbContextPool<ApplicationDbContext>((sp, options) =>
-                {
-                    options.UseSqlite(settings)
-                        .AddInterceptors(sp.GetRequiredService<GXSqlLoggingInterceptor>());
-                }, poolSize: connectionCount);
-                builder.Services.AddSingleton<IDbConnectionFactory>(sp =>
-                    new SqlConnectionFactory(DatabaseType.SqLite, settings)
-                    {
-                        QueryCache = new GXQueryCache(TimeSpan.FromMinutes(10), DatabaseType.SqLite),
-                        Interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>()
+                        factory.Interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>();
+                        return factory;
                     });
-            }
-            else if (string.Compare(type, "PostgreSQL", true) == 0)
-            {
-                connection = new GXDbConnection(new NpgsqlConnection(settings), null);
-                connectionCount = GetConnectionPoolSize(connection);
-                builder.Services.AddDbContextPool<ApplicationDbContext>((sp, options) =>
+
+                }
+                else if (string.Compare(type, "MSSQL", true) == 0)
                 {
-                    var interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>();
-                    options.UseNpgsql(settings)
-                    .AddInterceptors(interceptor);
-                },
-                poolSize: connectionCount);
-                builder.Services.AddSingleton<IDbConnectionFactory>(sp =>
-                {
-                    return new SqlConnectionFactory(DatabaseType.PostgreSQL, settings)
+                    connection = await OpenBootstrapAsync(new SqlConnection(settings));
+                    connectionCount = GetConnectionPoolSize(connection);
+                    var factory = new SqlConnectionFactory(DatabaseType.MSSQL, settings)
                     {
                         MaxPoolSize = connectionCount,
-                        QueryCache = new GXQueryCache(TimeSpan.FromMinutes(10), DatabaseType.PostgreSQL),
-                        Interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>()
+                        QueryCache = new GXQueryCache(TimeSpan.FromMinutes(10), DatabaseType.MSSQL)
                     };
-                });
+                    builder.Services.AddDbContextPool<ApplicationDbContext>((sp, options) =>
+                      {
+                          var interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>();
+                          options.UseSqlServer(factory.ConnectionSettings)
+                          .AddInterceptors(interceptor);
+                      },
+                    poolSize: connectionCount);
+                    builder.Services.AddSingleton<IDbConnectionFactory>(sp =>
+                    {
+                        factory.Interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>();
+                        return factory;
+                    });
+                }
+                else if (string.Compare(type, "MySQL", true) == 0)
+                {
+                    var bootstrap = new MySqlConnectionStringBuilder(settings) { Pooling = false };
+                    connection = await OpenBootstrapAsync(new MySqlConnection(bootstrap.ConnectionString));
+                    connectionCount = GetConnectionPoolSize(connection);
+                    var factory = new SqlConnectionFactory(DatabaseType.MySQL, settings)
+                    {
+                        MaxPoolSize = connectionCount,
+                        QueryCache = new GXQueryCache(TimeSpan.FromMinutes(10), DatabaseType.MySQL)
+                    };
+                    builder.Services.AddDbContextPool<ApplicationDbContext>((sp, options) =>
+                    {
+                        var interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>();
+                        options.UseMySQL(factory.ConnectionSettings)
+                        .AddInterceptors(interceptor);
+                    },
+                    poolSize: connectionCount);
+                    builder.Services.AddSingleton<IDbConnectionFactory>(sp =>
+                    {
+                        factory.Interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>();
+                        return factory;
+                    });
+                }
+                else if (string.Compare(type, "SQLite", true) == 0)
+                {
+                    // SQLite table rebuilds require foreign keys disabled before the schema transaction starts.
+                    // This connection is used only for initialization; regular connections retain enforcement.
+                    var sqliteSettings = new SqliteConnectionStringBuilder(settings) { ForeignKeys = false };
+                    sqliteInitializationConnection = new SqliteConnection(sqliteSettings.ConnectionString);
+                    connection = await OpenBootstrapAsync(sqliteInitializationConnection);
+                    connectionCount = GetConnectionPoolSize(connection);
+                    builder.Services.AddDbContextPool<ApplicationDbContext>((sp, options) =>
+                    {
+                        options.UseSqlite(settings)
+                            .AddInterceptors(sp.GetRequiredService<GXSqlLoggingInterceptor>());
+                    }, poolSize: connectionCount);
+                    builder.Services.AddSingleton<IDbConnectionFactory>(sp =>
+                        new SqlConnectionFactory(DatabaseType.SqLite, settings)
+                        {
+                            QueryCache = new GXQueryCache(TimeSpan.FromMinutes(10), DatabaseType.SqLite),
+                            Interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>()
+                        });
+                }
+                else if (string.Compare(type, "PostgreSQL", true) == 0)
+                {
+                    connection = await OpenBootstrapAsync(new NpgsqlConnection(settings));
+                    connectionCount = GetConnectionPoolSize(connection);
+                    var factory = new SqlConnectionFactory(DatabaseType.PostgreSQL, settings)
+                    {
+                        MaxPoolSize = connectionCount,
+                        QueryCache = new GXQueryCache(TimeSpan.FromMinutes(10), DatabaseType.PostgreSQL)
+                    };
+                    builder.Services.AddDbContextPool<ApplicationDbContext>((sp, options) =>
+                    {
+                        var interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>();
+                        options.UseNpgsql(factory.ConnectionSettings)
+                        .AddInterceptors(interceptor);
+                    },
+                    poolSize: connectionCount);
+                    builder.Services.AddSingleton<IDbConnectionFactory>(sp =>
+                    {
+                        factory.Interceptor = sp.GetRequiredService<GXSqlLoggingInterceptor>();
+                        return factory;
+                    });
 
+                }
+                else
+                {
+                    throw new Exception("Invalid connection type. " + type);
+                }
+                builder.Services.AddTransient<IGXDatabase, GXDatabase>();
+                if (connection != null)
+                {
+                    // FilterBy builds boolean expressions before a connection executes
+                    // them. Use this application's provider for those query defaults.
+                    GXDbConnection.DefaultDatabaseType = connection.DatabaseType;
+                }
+                await InitializeDatabaseAsync(connection, logger);
+                if (sqliteInitializationConnection != null)
+                {
+                    using var command = sqliteInitializationConnection.CreateCommand();
+                    // Enable concurrent readers before serving requests: layout ORM reads must
+                    // not block EF Identity UPDATE...RETURNING commits. The schema transaction
+                    // has finished, and SQLite keeps in-memory databases in memory journal mode.
+                    command.CommandText = "PRAGMA journal_mode = WAL";
+                    await command.ExecuteScalarAsync();
+                    command.CommandText = "PRAGMA foreign_keys = ON";
+                    await command.ExecuteNonQueryAsync();
+                }
+                return connection;
             }
-            else
+            catch
             {
-                throw new Exception("Invalid connection type. " + type);
+                if (connection != null)
+                {
+                    await connection.DisposeAsync();
+                }
+                throw;
             }
-            builder.Services.AddTransient<IGXDatabase, GXDatabase>();
-            if (connection != null)
-            {
-                // FilterBy builds boolean expressions before a connection executes
-                // them. Use this application's provider for those query defaults.
-                GXDbConnection.DefaultDatabaseType = connection.DatabaseType;
-            }
-            await InitializeDatabaseAsync(connection, logger);
-            if (sqliteInitializationConnection != null)
-            {
-                using var command = sqliteInitializationConnection.CreateCommand();
-                // Enable concurrent readers before serving requests: layout ORM reads must
-                // not block EF Identity UPDATE...RETURNING commits. The schema transaction
-                // has finished, and SQLite keeps in-memory databases in memory journal mode.
-                command.CommandText = "PRAGMA journal_mode = WAL";
-                await command.ExecuteScalarAsync();
-                command.CommandText = "PRAGMA foreign_keys = ON";
-                await command.ExecuteNonQueryAsync();
-            }
-            return connection;
         }
 
         internal static void DropTables(GXDbConnection? connection, ILogger<GXConfiguration> logger)
@@ -474,7 +496,7 @@ namespace Gurux.DLMS.AMI.Server
             {
                 GXSchemaManager manager = new(connection);
                 logger.LogInformation("Dropping tables.");
-                IDbTransaction t = connection.BeginTransaction();
+                using IDbTransaction t = connection.BeginTransaction();
                 try
                 {
                     manager.ForceDropTable<GXUrlAlias>(t);
@@ -503,8 +525,11 @@ namespace Gurux.DLMS.AMI.Server
         }
 
         /// <summary>
-        /// Initialize database.
+        /// Creates missing installation tables and updates required host defaults.
         /// </summary>
+        /// <param name="connection">Open bootstrap session or null when database support is disabled.</param>
+        /// <param name="logger">Reports schema initialization progress.</param>
+        /// <returns>A task that completes after installation and default data preparation.</returns>
         internal static async Task InitializeDatabaseAsync(GXDbConnection? connection,
             ILogger<GXConfiguration> logger)
         {
@@ -518,7 +543,7 @@ namespace Gurux.DLMS.AMI.Server
                 if (!manager.TableExist<GXDevice>())
                 {
                     logger.LogInformation("Creating tables.");
-                    var t = await connection.BeginTransactionAsync();
+                    await using var t = await connection.BeginTransactionAsync();
                     try
                     {
                         //Appereance table is created first, because it is used by GXUser and there is a cross reference.
@@ -646,11 +671,11 @@ namespace Gurux.DLMS.AMI.Server
                         await EnumTypeRepository.EnsureAgentStatusesAsync(connection, t);
                         connection.Insert(t, GXInsertArgs.InsertRange(ConfigurationRepository.CreateDefaultConfigurationSettings().Select(l => l.Configuration!).ToArray()));
                         UpdateComponentViews(connection, t);
-                        t.Commit();
+                        await t.CommitAsync();
                     }
                     catch (Exception)
                     {
-                        t?.Rollback();
+                        await t.RollbackAsync();
                         throw;
                     }
                     //Check that all tables exists.
@@ -704,7 +729,7 @@ namespace Gurux.DLMS.AMI.Server
         {
             if (connection != null)
             {
-                IDbTransaction transaction = connection.BeginTransaction();
+                using IDbTransaction transaction = connection.BeginTransaction();
                 try
                 {
                     GXSchemaManager manager = new(connection);
@@ -737,6 +762,7 @@ namespace Gurux.DLMS.AMI.Server
                     transaction?.Rollback();
                     throw;
                 }
+                GXWorkflowPublication.Ensure(connection);
                 MenuRepository.EnsureConfigurationMenuAsync(connection).GetAwaiter().GetResult();
             }
         }

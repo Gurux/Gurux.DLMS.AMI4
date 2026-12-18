@@ -26,12 +26,18 @@
 // --------------------------------------------------------------------------
 
 using Gurux.DLMS.AMI.Services.Database;
+using Gurux.DLMS.AMI.Server.Services;
+using System.Diagnostics.Metrics;
 
 namespace Gurux.DLMS.AMI.Server.Internal;
 
 /// <summary>Publishes SQL notifications without allowing recorder failures to affect database commands.</summary>
 public sealed class GXSqlEvents(IHttpContextAccessor contexts, ILogger<GXSqlEvents> logger) : IGXAmiSqlEvents
 {
+    /// <summary>Counts and times intercepted SQL without attaching statements or parameters.</summary>
+    private static readonly Histogram<double> _duration = GXIdlePolling._meter.CreateHistogram<double>("ami.sql.duration", "ms");
+
+    /// <summary>Tracks nested recorder suppression within the current execution context.</summary>
     private readonly AsyncLocal<int> _suppression = new();
     /// <inheritdoc/>
     public event Action<GXAmiSqlCommand>? Executed;
@@ -51,6 +57,7 @@ public sealed class GXSqlEvents(IHttpContextAccessor contexts, ILogger<GXSqlEven
     /// <param name="provider">Database provider name.</param>
     public void Publish(string sql, double duration, string provider)
     {
+        _duration.Record(duration, new KeyValuePair<string, object?>("source", provider));
         if (!HasListeners)
         {
             return;
@@ -71,9 +78,14 @@ public sealed class GXSqlEvents(IHttpContextAccessor contexts, ILogger<GXSqlEven
         }
     }
 
+    /// <summary>Restores SQL notification delivery when a suppression scope ends.</summary>
+    /// <param name="owner">Notifier that opened the scope.</param>
     private sealed class Suppression(GXSqlEvents owner) : IDisposable
     {
+        /// <summary>Prevents a second decrement for the same scope.</summary>
         private bool _disposed;
+
+        /// <inheritdoc/>
         public void Dispose() { if (!_disposed) { _disposed = true; --owner._suppression.Value; } }
     }
 }

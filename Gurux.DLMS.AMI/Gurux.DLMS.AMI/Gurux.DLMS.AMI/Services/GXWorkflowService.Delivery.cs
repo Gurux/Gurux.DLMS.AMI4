@@ -48,9 +48,9 @@ namespace Gurux.DLMS.AMI.Server.Services;
 internal sealed partial class GXWorkflowService
 {
     /// <summary>History record discriminator for workflow event entries.</summary>
-    private const string EventRecord = "workflow.event";
+    internal const string EventRecord = "workflow.event";
     /// <summary>History record discriminator for workflow delivery entries.</summary>
-    private const string DeliveryRecord = "workflow.delivery";
+    internal const string DeliveryRecord = "workflow.delivery";
     /// <summary>Serializes workflow delivery processing.</summary>
     private static readonly SemaphoreSlim _deliveryGate = new(1, 1);
     /// <summary>Carries workflow chain identity, nesting depth, actor, delivery, and cancellation.</summary>
@@ -372,6 +372,30 @@ internal sealed partial class GXWorkflowService
         }
     }
 
+    /// <summary>Builds the next page of running workflow events in stable queue order.</summary>
+    /// <returns>At most 100 events for fan-out.</returns>
+    internal static GXSelectArgs EventQuery()
+    {
+        var query = GXSelectArgs.SelectAll<GXWorkflowOperation>(o => o.Code == EventRecord && o.State == WorkflowOperationState.Running);
+        query.OrderBy.Add<GXWorkflowOperation>(o => o.Started);
+        query.OrderBy.Add<GXWorkflowOperation>(o => o.Id);
+        query.Count = 100;
+        return query;
+    }
+
+    /// <summary>Finds the oldest running delivery without an active lease.</summary>
+    /// <param name="now">UTC instant used for both lease expiry checks and the next lease.</param>
+    /// <returns>A query limited to one eligible delivery.</returns>
+    internal static GXSelectArgs DeliveryQuery(DateTimeOffset now)
+    {
+        var query = GXSelectArgs.SelectAll<GXWorkflowOperation>(o => o.Code == DeliveryRecord && o.State == WorkflowOperationState.Running &&
+            (o.LeaseExpires == null || o.LeaseExpires < now));
+        query.Count = 1;
+        query.OrderBy.Add<GXWorkflowOperation>(o => o.Started);
+        query.OrderBy.Add<GXWorkflowOperation>(o => o.Id);
+        return query;
+    }
+
     /// <summary>Expands pending durable event snapshots into idempotent per-workflow delivery records.</summary>
     /// <param name="factory">The database factory used to persist or lease durable workflow work.</param>
     /// <param name="token">Cancels the database or remote operation.</param>
@@ -381,62 +405,61 @@ internal sealed partial class GXWorkflowService
         await _deliveryGate.WaitAsync(token);
         try
         {
-            await using var connection = await factory.GetConnectionAsync(token);
-            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, token);
-            var query = GXSelectArgs.SelectAll<GXWorkflowOperation>(o => o.Code == EventRecord && o.State == WorkflowOperationState.Running);
-            query.OrderBy.Add<GXWorkflowOperation>(o => o.Started);
-            query.OrderBy.Add<GXWorkflowOperation>(o => o.Id);
-            query.Count = 100;
-            var events = await connection.SelectAsync<GXWorkflowOperation>(transaction, query, token);
-            int count = 0;
-            foreach (var record in events)
+            return await GXSerializableTransaction.ExecuteAsync(
+                cancellation => factory.GetConnectionAsync(cancellation),
+                async (connection, transaction, token) =>
             {
-                try
+                var query = EventQuery();
+                var events = await connection.SelectAsync<GXWorkflowOperation>(transaction, query, token);
+                int count = 0;
+                foreach (var record in events)
                 {
-                    var invocation = DeserializeInvocation(record);
-                    using var envelope = JsonDocument.Parse(record.Data!);
-                    var workflowIds = envelope.RootElement.GetProperty("WorkflowIds").Deserialize<Guid[]>()
-                        ?? throw new InvalidOperationException("The workflow event has no recipient snapshot.");
-                    foreach (var workflowId in workflowIds)
+                    try
                     {
-                        var delivery = DeserializeInvocation(record);
-                        delivery.WorkflowId = workflowId;
-                        string key = $"{DeliveryRecord}:{delivery.EventId:N}:{workflowId:N}";
-                        Guid id = new(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16));
-                        if (await connection.SingleOrDefaultAsync<GXWorkflowOperation>(transaction,
-                            GXSelectArgs.Select<GXWorkflowOperation>(o => o.Id, o => o.Id == id), token) == null)
+                        var invocation = DeserializeInvocation(record);
+                        using var envelope = JsonDocument.Parse(record.Data!);
+                        var workflowIds = envelope.RootElement.GetProperty("WorkflowIds").Deserialize<Guid[]>()
+                            ?? throw new InvalidOperationException("The workflow event has no recipient snapshot.");
+                        foreach (var workflowId in workflowIds)
                         {
-                            await connection.InsertAsync(transaction, GXInsertArgs.Insert(new GXWorkflowOperation
+                            var delivery = DeserializeInvocation(record);
+                            delivery.WorkflowId = workflowId;
+                            string key = $"{DeliveryRecord}:{delivery.EventId:N}:{workflowId:N}";
+                            Guid id = new(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16));
+                            if (await connection.SingleOrDefaultAsync<GXWorkflowOperation>(transaction,
+                                GXSelectArgs.Select<GXWorkflowOperation>(o => o.Id, o => o.Id == id), token) == null)
                             {
-                                Id = id,
-                                IdempotencyKey = key,
-                                Code = DeliveryRecord,
-                                ParentId = record.Id,
-                                TargetId = workflowId.ToString(),
-                                ActorId = record.ActorId,
-                                Data = SerializeInvocation(delivery),
-                                Started = record.Started,
-                                StartedPublished = true,
-                                OutcomePublished = true,
-                                FinishedPublished = true
-                            }), token);
-                            count++;
+                                await connection.InsertAsync(transaction, GXInsertArgs.Insert(new GXWorkflowOperation
+                                {
+                                    Id = id,
+                                    IdempotencyKey = key,
+                                    Code = DeliveryRecord,
+                                    ParentId = record.Id,
+                                    TargetId = workflowId.ToString(),
+                                    ActorId = record.ActorId,
+                                    Data = SerializeInvocation(delivery),
+                                    Started = record.Started,
+                                    StartedPublished = true,
+                                    OutcomePublished = true,
+                                    FinishedPublished = true
+                                }), token);
+                                count++;
+                            }
                         }
+                        record.State = WorkflowOperationState.Completed;
+                        record.Finished = DateTimeOffset.UtcNow;
                     }
-                    record.State = WorkflowOperationState.Completed;
-                    record.Finished = DateTimeOffset.UtcNow;
+                    catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+                    {
+                        record.State = WorkflowOperationState.Failed;
+                        record.Finished = DateTimeOffset.UtcNow;
+                        record.ErrorCode = "invalid-event";
+                        record.ErrorMessage = error.Message[..Math.Min(error.Message.Length, 2048)];
+                    }
+                    await connection.UpdateAsync(transaction, GXUpdateArgs.Update(record, o => new { o.State, o.Finished, o.ErrorCode, o.ErrorMessage }), token);
                 }
-                catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
-                {
-                    record.State = WorkflowOperationState.Failed;
-                    record.Finished = DateTimeOffset.UtcNow;
-                    record.ErrorCode = "invalid-event";
-                    record.ErrorMessage = error.Message[..Math.Min(error.Message.Length, 2048)];
-                }
-                await connection.UpdateAsync(transaction, GXUpdateArgs.Update(record, o => new { o.State, o.Finished, o.ErrorCode, o.ErrorMessage }), token);
-            }
-            await transaction.CommitAsync(token);
-            return count;
+                return count;
+            }, token);
         }
         finally { _deliveryGate.Release(); }
     }
@@ -450,22 +473,21 @@ internal sealed partial class GXWorkflowService
         await _deliveryGate.WaitAsync(token);
         try
         {
-            await using var connection = await factory.GetConnectionAsync(token);
-            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, token);
-            var now = DateTimeOffset.UtcNow;
-            var query = GXSelectArgs.SelectAll<GXWorkflowOperation>(o => o.Code == DeliveryRecord && o.State == WorkflowOperationState.Running &&
-                (o.LeaseExpires == null || o.LeaseExpires < now));
-            query.Count = 1;
-            query.OrderBy.Add<GXWorkflowOperation>(o => o.Started);
-            var delivery = await connection.SingleOrDefaultAsync<GXWorkflowOperation>(transaction, query, token);
-            if (delivery != null)
+            return await GXSerializableTransaction.ExecuteAsync(
+                cancellation => factory.GetConnectionAsync(cancellation),
+                async (connection, transaction, token) =>
             {
-                delivery.LeaseId = Guid.NewGuid();
-                delivery.LeaseExpires = now.AddSeconds(60);
-                await connection.UpdateAsync(transaction, GXUpdateArgs.Update(delivery, o => new { o.LeaseId, o.LeaseExpires }), token);
-            }
-            await transaction.CommitAsync(token);
-            return delivery;
+                var now = DateTimeOffset.UtcNow;
+                var query = DeliveryQuery(now);
+                var delivery = await connection.SingleOrDefaultAsync<GXWorkflowOperation>(transaction, query, token);
+                if (delivery != null)
+                {
+                    delivery.LeaseId = Guid.NewGuid();
+                    delivery.LeaseExpires = now.AddSeconds(60);
+                    await connection.UpdateAsync(transaction, GXUpdateArgs.Update(delivery, o => new { o.LeaseId, o.LeaseExpires }), token);
+                }
+                return delivery;
+            }, token);
         }
         finally { _deliveryGate.Release(); }
     }
@@ -540,11 +562,7 @@ internal sealed partial class GXWorkflowService
         try
         {
             await using var connection = await factory.GetConnectionAsync(token);
-            var query = GXSelectArgs.SelectAll<GXWorkflowOperation>(o => o.Code != EventRecord && o.Code != DeliveryRecord &&
-                (o.StartedPublished == false || (o.Finished != null && (o.OutcomePublished == false || o.FinishedPublished == false))));
-            query.OrderBy.Add<GXWorkflowOperation>(o => o.Started);
-            query.OrderBy.Add<GXWorkflowOperation>(o => o.Id);
-            query.Count = 100;
+            var query = GXWorkflowPublication.Query();
             foreach (var operation in await connection.SelectAsync<GXWorkflowOperation>(query, token))
             {
                 try

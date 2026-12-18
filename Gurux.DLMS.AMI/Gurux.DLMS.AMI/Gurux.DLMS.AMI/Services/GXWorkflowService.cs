@@ -259,8 +259,10 @@ namespace Gurux.DLMS.AMI.Server.Services
                 return Workflows.FirstOrDefault(w => w.Id == action.WorkflowId);
         }
         /// <summary>
-        /// Wait for workflow events and execute them.
+        /// Drains durable workflow publications, events and deliveries until shutdown.
         /// </summary>
+        /// <param name="stoppingToken">Interrupts startup retries, polling and active delivery leases.</param>
+        /// <returns>A task that completes when the hosted loop stops.</returns>
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             var factory = _serviceProvider.GetRequiredService<IDbConnectionFactory>();
@@ -280,18 +282,23 @@ namespace Gurux.DLMS.AMI.Server.Services
             await _serviceProvider.RunAsUserAsync(admin, async auditServices =>
             {
                 Execute(typeof(ServiceTrigger), ServiceTrigger.Start, null, new ClaimsPrincipal());
+                var polling = new GXIdlePolling("WORKFLOW", 60);
                 while (!stoppingToken.IsCancellationRequested)
                 {
                     try
                     {
                         await ResumeSourcePublicationsAsync(factory, stoppingToken);
-                        await FanOutAsync(factory, stoppingToken);
+                        int created = await FanOutAsync(factory, stoppingToken);
                         var delivery = await LeaseNextAsync(factory, stoppingToken);
                         if (delivery == null)
                         {
-                            await _signal.WaitAsync(TimeSpan.FromSeconds(1), stoppingToken);
+                            if (await _signal.WaitAsync(polling.Next(created > 0), stoppingToken))
+                            {
+                                polling.Reset();
+                            }
                             continue;
                         }
+                        polling.Next(true);
                         using var lease = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                         var heartbeat = HeartbeatAsync(factory, delivery, lease.Token);
                         _ = heartbeat.ContinueWith(t => { if (t.IsFaulted) {
@@ -355,7 +362,7 @@ namespace Gurux.DLMS.AMI.Server.Services
         private async Task<bool> InitializeAsync(CancellationToken stoppingToken)
         {
             var dbFactory = _serviceProvider.GetRequiredService<IDbConnectionFactory>();
-            using var connection = await dbFactory.GetConnectionAsync();
+            await using var connection = await dbFactory.GetConnectionAsync(stoppingToken);
             ClaimsPrincipal? cp = (await ServerSettings.GetDefaultAdminUserAsync(connection));
             if (cp == null)
             {
@@ -456,19 +463,23 @@ namespace Gurux.DLMS.AMI.Server.Services
                 try
                 {
                     var factory = _serviceProvider.GetRequiredService<IDbConnectionFactory>();
-                    await using var connection = await factory.GetConnectionAsync(executionToken);
-                    var snapshotQuery = GXSelectArgs.SelectAll<GXWorkflow>(w => w.Id == history.WorkflowId);
-                    snapshotQuery.Columns.Exclude<GXWorkflow>(w => w.Properties!);
-                    var snapshot = await connection.SingleOrDefaultAsync<GXWorkflow>(snapshotQuery, executionToken);
-                    if (snapshot == null || snapshot.Removed != null || snapshot.Enabled != true || snapshot.Phase != TriggerPhase.After)
-                        {
-                        throw new InvalidOperationException("The workflow is disabled, removed or has an unsupported phase.");
+                    GXWorkflow? snapshot;
+                    ClaimsPrincipal principal;
+                    await using (var connection = await factory.GetConnectionAsync(executionToken))
+                    {
+                        var snapshotQuery = GXSelectArgs.SelectAll<GXWorkflow>(w => w.Id == history.WorkflowId);
+                        snapshotQuery.Columns.Exclude<GXWorkflow>(w => w.Properties!);
+                        snapshot = await connection.SingleOrDefaultAsync<GXWorkflow>(snapshotQuery, executionToken);
+                        if (snapshot == null || snapshot.Removed != null || snapshot.Enabled != true || snapshot.Phase != TriggerPhase.After)
+                            {
+                            throw new InvalidOperationException("The workflow is disabled, removed or has an unsupported phase.");
+                        }
+                        history.WorkflowName = snapshot.Name;
+                        history.WorkflowVersion = snapshot.ConcurrencyStamp;
+                        history.Phase = snapshot.Phase;
+                        principal = await GXWorkflowIdentityAccess.ResolveAsync(connection, snapshot, invocation.ActorId, invocation.Manual, executionToken);
+                        history.ExecutionUserId = GXWorkflowIdentityAccess.ActorId(principal);
                     }
-                    history.WorkflowName = snapshot.Name;
-                    history.WorkflowVersion = snapshot.ConcurrencyStamp;
-                    history.Phase = snapshot.Phase;
-                    var principal = await GXWorkflowIdentityAccess.ResolveAsync(connection, snapshot, invocation.ActorId, invocation.Manual, executionToken);
-                    history.ExecutionUserId = GXWorkflowIdentityAccess.ActorId(principal);
                     await _serviceProvider.RunAsUserAsync(principal, async services =>
                     {
                         executionToken.ThrowIfCancellationRequested();
@@ -498,28 +509,31 @@ namespace Gurux.DLMS.AMI.Server.Services
                             {
                             throw new InvalidOperationException("The trigger activity no longer supports this phase.");
                         }
-                        if (invocation.EventContext is { } eventContext)
+                        await using (var connection = await factory.GetConnectionAsync(executionToken))
                         {
-                            if (!await GXWorkflowEventFilter.MatchesAsync(connection, workflow, eventContext, executionToken))
+                            if (invocation.EventContext is { } eventContext)
+                            {
+                                if (!await GXWorkflowEventFilter.MatchesAsync(connection, workflow, eventContext, executionToken))
+                                {
+                                    history.Status = WorkflowExecutionStatus.Skipped;
+                                    return;
+                                }
+                                await GXWorkflowEventFilter.EnsureEventAccessAsync(connection, authorization, principal, eventContext, executionToken);
+                                await GXWorkflowEventAccess.EnsureAsync(connection, authorization, principal, eventContext, executionToken);
+                            }
+                            else if (!invocation.Manual && GXWorkflowEventFilter.HasFilters(workflow))
                             {
                                 history.Status = WorkflowExecutionStatus.Skipped;
                                 return;
                             }
-                            await GXWorkflowEventFilter.EnsureEventAccessAsync(connection, authorization, principal, eventContext, executionToken);
-                            await GXWorkflowEventAccess.EnsureAsync(connection, authorization, principal, eventContext, executionToken);
+                            var settings = invocation.EventContext?.EventCode == "device.delete"
+                                ? new GXWorkflow { Properties = workflow.Properties?.Where(p => p.Module != null || p.Name != "event.device").ToList() } : workflow;
+                            await GXWorkflowEventFilter.ValidateAsync(connection, authorization, principal, settings, executionToken);
+                            await GXAutomationPolicyAccess.EnsureWorkflowReferencesAsync(connection, authorization, principal, workflow, executionToken);
                         }
-                        else if (!invocation.Manual && GXWorkflowEventFilter.HasFilters(workflow))
-                        {
-                            history.Status = WorkflowExecutionStatus.Skipped;
-                            return;
-                        }
-                        var settings = invocation.EventContext?.EventCode == "device.delete"
-                            ? new GXWorkflow { Properties = workflow.Properties?.Where(p => p.Module != null || p.Name != "event.device").ToList() } : workflow;
-                        await GXWorkflowEventFilter.ValidateAsync(connection, authorization, principal, settings, executionToken);
-                        await GXAutomationPolicyAccess.EnsureWorkflowReferencesAsync(connection, authorization, principal, workflow, executionToken);
                         if (workflow.TriggerMethod != null)
                         {
-                            var condition = await RunWorkflowMethodAsync(connection, services, principal, workflow.TriggerMethod.Id, invocation.Sender, executionToken);
+                            var condition = await RunWorkflowMethodAsync(factory, services, principal, workflow.TriggerMethod.Id, invocation.Sender, executionToken);
                             executionToken.ThrowIfCancellationRequested();
                             if (condition is not bool matches)
                                 {
@@ -532,7 +546,7 @@ namespace Gurux.DLMS.AMI.Server.Services
                         foreach (var method in workflow.ScriptMethods ?? [])
                         {
                             executionToken.ThrowIfCancellationRequested();
-                            await RunWorkflowMethodAsync(connection, services, principal, method.Id, invocation.Sender, executionToken);
+                            await RunWorkflowMethodAsync(factory, services, principal, method.Id, invocation.Sender, executionToken);
                         }
                         executionToken.ThrowIfCancellationRequested();
                         history.Status = WorkflowExecutionStatus.Succeeded;
@@ -572,7 +586,7 @@ namespace Gurux.DLMS.AMI.Server.Services
         }
 
         /// <summary>Loads and authorizes a compiled workflow method, then executes it as the invoking principal.</summary>
-        /// <param name="connection">The open database connection used for the operation.</param>
+        /// <param name="factory">Provides a short-lived connection for script loading and authorization.</param>
         /// <param name="services">The service scope used to resolve authorization and script execution services.</param>
         /// <param name="principal">The actor whose permissions govern the workflow method execution.</param>
         /// <param name="methodId">The identifier of the compiled script method invoked by the workflow.</param>
@@ -580,21 +594,25 @@ namespace Gurux.DLMS.AMI.Server.Services
         /// <param name="cancellationToken">Cancels the asynchronous operation.</param>
         /// <returns>A task containing the script method's result, which may be null.</returns>
         /// <exception cref="InvalidOperationException">The method is unavailable, disabled, removed, uncompiled, or unnamed.</exception>
-        private static async Task<object?> RunWorkflowMethodAsync(GXDbConnection connection, IServiceProvider services,
+        private static async Task<object?> RunWorkflowMethodAsync(IDbConnectionFactory factory, IServiceProvider services,
             ClaimsPrincipal principal, Guid methodId, object? sender, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var query = GXSelectArgs.SelectAll<GXScriptMethod>(m => m.Id == methodId);
             query.Columns.Add<GXScript>(s => new { s.Id, s.ByteAssembly, s.Enabled, s.Removed });
             query.Joins.AddInnerJoin<GXScriptMethod, GXScript>(m => m.Script!, s => s.Id);
-            var method = await connection.SingleOrDefaultAsync<GXScriptMethod>(query);
-            if (method?.Script?.ByteAssembly == null || method.Script.Enabled != true || method.Script.Removed != null)
-                {
-                throw new InvalidOperationException("The workflow script is disabled, removed or not compiled.");
+            GXScriptMethod? method;
+            await using (var connection = await factory.GetConnectionAsync(cancellationToken))
+            {
+                method = await connection.SingleOrDefaultAsync<GXScriptMethod>(query, cancellationToken);
+                if (method?.Script?.ByteAssembly == null || method.Script.Enabled != true || method.Script.Removed != null)
+                    {
+                    throw new InvalidOperationException("The workflow script is disabled, removed or not compiled.");
+                }
+                await services.GetRequiredService<IAuthorizationService>().EnsureAnyPolicyAsync(principal, GXScriptPolicies.Run);
+                await GXAutomationPolicyAccess.EnsureAsync(connection, services.GetRequiredService<IAuthorizationService>(),
+                    principal, typeof(GXScript), method.Script.Id);
             }
-            await services.GetRequiredService<IAuthorizationService>().EnsureAnyPolicyAsync(principal, GXScriptPolicies.Run);
-            await GXAutomationPolicyAccess.EnsureAsync(connection, services.GetRequiredService<IAuthorizationService>(),
-                principal, typeof(GXScript), method.Script.Id);
             var script = new GXAmiScript(services)
             {
                 Sender = sender,

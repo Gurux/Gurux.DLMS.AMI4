@@ -13,8 +13,11 @@
         <Version Condition=" '$(BUILD_BUILDNUMBER)' != '' ">$(BUILD_BUILDNUMBER)</Version>
     </PropertyGroup>
     <ItemGroup>
-        <PackageReference Include="Gurux.DLMS.AMI.Services" Version="4.1.2612.1001" />
-        <PackageReference Include="Gurux.Service" Version="3.0.2612.1002" />
+        <PackageReference Include="Gurux.DLMS.AMI.Services" Version="4.1.2612.1801" />
+        <PackageReference Include="Gurux.Service" Version="3.0.2612.1801" Condition="'$(GuruxServiceProject)' == ''" />
+        <ProjectReference Include="$(GuruxSharedProject)" Condition="'$(GuruxSharedProject)' != ''" />
+        <ProjectReference Include="$(GuruxServiceProject)" Condition="'$(GuruxServiceProject)' != ''" />
+        <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
         <PackageReference Include="YamlDotNet" Version="18.1.1" />
         <ProjectReference Include="..\Gurux.DLMS.AMI.Client\Gurux.DLMS.AMI.Client.csproj" />
     </ItemGroup>
@@ -39,17 +42,17 @@
     <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
         <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" IsImplicitlyDefined="true" />
         <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="11.0.0" IsImplicitlyDefined="true" />
-        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.14" IsImplicitlyDefined="true" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" IsImplicitlyDefined="true" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" IsImplicitlyDefined="true" />
         <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" IsImplicitlyDefined="true" />
     </ItemGroup>
     <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
         <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" IsImplicitlyDefined="true" />
         <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.15" IsImplicitlyDefined="true" />
-        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.14" IsImplicitlyDefined="true" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" IsImplicitlyDefined="true" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" IsImplicitlyDefined="true" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" IsImplicitlyDefined="true" />
         <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" IsImplicitlyDefined="true" />
     </ItemGroup>
 

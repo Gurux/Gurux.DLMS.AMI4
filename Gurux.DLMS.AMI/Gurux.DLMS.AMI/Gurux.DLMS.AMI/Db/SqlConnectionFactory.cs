@@ -36,19 +36,48 @@ using MySql.Data.MySqlClient;
 using Oracle.ManagedDataAccess.Client;
 using System.Data.Common;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using Gurux.DLMS.AMI.Server.Services;
 
 namespace Gurux.DLMS.AMI.Db
 {
     /// <summary>
-    /// Provides a factory for creating and managing SQL Server database connections with connection pooling.
+    /// Provides a factory for creating and managing provider database connections with connection pooling.
     /// </summary>
     /// <remarks>Configures connection pooling parameters such as minimum and maximum pool size, and
     /// connection timeout.</remarks>
     public class SqlConnectionFactory
      : IDbConnectionFactory, Gurux.DLMS.AMI.Server.Repository.IGXHistoryConnectionDiagnostics
     {
+        /// <summary>Records successful and failed provider checkouts, including session initialization.</summary>
+        private static readonly Histogram<double> _duration = GXIdlePolling._meter.CreateHistogram<double>("ami.connection.acquire", "ms");
+
+        /// <summary>Tracks operations currently waiting for a provider connection.</summary>
+        private static readonly UpDownCounter<long> _waiting = GXIdlePolling._meter.CreateUpDownCounter<long>("ami.connection.waiting");
+
+        /// <summary>Tracks checked-out physical provider handles owned by this factory.</summary>
+        private static readonly UpDownCounter<long> _active = GXIdlePolling._meter.CreateUpDownCounter<long>("ami.connection.active");
+
+        /// <summary>Counts failed checkout attempts without recording exception details.</summary>
+        private static readonly Counter<long> _failures = GXIdlePolling._meter.CreateCounter<long>("ami.connection.failures");
+
         /// <summary>Connection settings used when opening an independent database session.</summary>
-        private readonly string _connectionString;
+        private string _connectionString;
+
+        /// <summary>Original provider options used when the configured pool limits change.</summary>
+        private readonly string _settings;
+
+        /// <summary>Upper limit for pooled sessions when the provider string omits it.</summary>
+        private int _maxPoolSize = DefaultMaxPoolSize;
+
+        /// <summary>Connection budget used before a persisted pool size is available.</summary>
+        internal const int DefaultMaxPoolSize = 30;
+
+        /// <summary>Number of sessions retained when idle unless explicitly configured.</summary>
+        private int _minPoolSize;
+
+        /// <summary>Gets the effective provider settings for matching EF and ORM pools.</summary>
+        internal string ConnectionSettings => _connectionString;
         /// <summary>Database provider used to create and initialize connections.</summary>
         private readonly DatabaseType _databaseType;
         /// <summary>Gets the provider used by history transaction coordination.</summary>
@@ -63,14 +92,30 @@ namespace Gurux.DLMS.AMI.Db
         /// Gets or sets the maximum number of connections allowed in the connection pool
         /// for this specific connection string.
         /// </summary>
-        public int MaxPoolSize { get; set; } = 200;
+        public int MaxPoolSize
+        {
+            get => _maxPoolSize;
+            set
+            {
+                _maxPoolSize = value;
+                _connectionString = BuildSettings(_settings);
+            }
+        }
 
 
         /// <summary>
         /// Gets or sets the minimum number of connections allowed in the connection pool 
         /// for this specific connection string.
         /// </summary>
-        public int MinPoolSize { get; set; } = 10;
+        public int MinPoolSize
+        {
+            get => _minPoolSize;
+            set
+            {
+                _minPoolSize = value;
+                _connectionString = BuildSettings(_settings);
+            }
+        }
 
         /// <summary>
         /// SQL logging interceptor is used to log executed SQL queries and their execution times. 
@@ -80,7 +125,7 @@ namespace Gurux.DLMS.AMI.Db
         public GXSqlLoggingInterceptor? Interceptor { get; set; }
 
         /// <summary>
-        /// Initializes a new instance of the MsSqlConnectionFactory class using the specified connection string and
+        /// Initializes a provider factory using the specified connection string and
         /// configures connection pooling settings.
         /// </summary>
         /// <param name="databaseType">The type of the database.</param>
@@ -88,62 +133,94 @@ namespace Gurux.DLMS.AMI.Db
         public SqlConnectionFactory(DatabaseType databaseType, string connectionString)
         {
             _databaseType = databaseType;
+            _settings = connectionString;
+            _connectionString = BuildSettings(connectionString);
+        }
+
+        /// <summary>Applies pool defaults while preserving explicit provider options.</summary>
+        /// <param name="connectionString">Original database configuration.</param>
+        /// <returns>Provider settings shared by operations using this factory.</returns>
+        private string BuildSettings(string connectionString)
+        {
             switch (_databaseType)
             {
                 case DatabaseType.MySQL:
                     {
-                        var builder = new MySqlConnectionStringBuilder(connectionString)
+                        var builder = new MySqlConnectionStringBuilder(connectionString);
+                        // ORM joins require binary(16) GUIDs to compare by value.
+                        builder.OldGuids = true;
+                        builder.ConnectionReset = true;
+                        // MySql.Data preserves aliases in ShouldSerialize. Inspect the supplied
+                        // keys independently so explicit values equal to defaults also win.
+                        var options = new DbConnectionStringBuilder { ConnectionString = connectionString };
+                        var keys = options.Keys.Cast<string>().Select(key => key.Replace(" ", string.Empty))
+                            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        if (!keys.Contains("MinimumPoolSize") && !keys.Contains("MinPoolSize"))
                         {
-                            // The schema stores GUIDs as binary(16). Return Guid values so
-                            // joined ORM rows share value-based identities instead of byte[] references.
-                            OldGuids = true,
-                            Pooling = true,
-                            MinimumPoolSize = (UInt16)MinPoolSize,
-                            MaximumPoolSize = (UInt16)MaxPoolSize,
-                            ConnectionTimeout = 15
-                        };
-                        _connectionString = builder.ConnectionString;
+                            builder.MinimumPoolSize = (uint)MinPoolSize;
+                        }
+                        if (!keys.Contains("MaximumPoolSize") && !keys.Contains("MaxPoolSize"))
+                        {
+                            builder.MaximumPoolSize = (uint)MaxPoolSize;
+                        }
+                        // FIFO reuse can keep every session from a burst busy enough to evade idle pruning.
+                        if (!keys.Contains("ConnectionLifetime") && !keys.Contains("LoadBalanceTimeout"))
+                        {
+                            builder.ConnectionLifeTime = 60;
+                        }
+                        if (!keys.Contains("ConnectionTimeout") && !keys.Contains("ConnectTimeout"))
+                        {
+                            builder.ConnectionTimeout = 15;
+                        }
+                        return builder.ConnectionString;
                     }
-                    break;
                 case DatabaseType.MSSQL:
                     {
-                        var builder = new SqlConnectionStringBuilder(connectionString)
+                        var builder = new SqlConnectionStringBuilder(connectionString);
+                        if (!builder.ShouldSerialize("Min Pool Size"))
                         {
-                            Pooling = true,
-                            MinPoolSize = MinPoolSize,
-                            MaxPoolSize = MaxPoolSize,
-                            ConnectTimeout = 15
-                        };
-                        _connectionString = builder.ConnectionString;
+                            builder.MinPoolSize = MinPoolSize;
+                        }
+                        if (!builder.ShouldSerialize("Max Pool Size"))
+                        {
+                            builder.MaxPoolSize = MaxPoolSize;
+                        }
+                        if (!builder.ShouldSerialize("Connect Timeout"))
+                        {
+                            builder.ConnectTimeout = 15;
+                        }
+                        return builder.ConnectionString;
                     }
-                    break;
                 case DatabaseType.SqLite:
-                    _connectionString = new SqliteConnectionStringBuilder(connectionString).ConnectionString;
-                    break;
+                    return new SqliteConnectionStringBuilder(connectionString).ConnectionString;
                 case DatabaseType.Oracle:
                     {
-                        var builder = new OracleConnectionStringBuilder(connectionString)
+                        var builder = new OracleConnectionStringBuilder(connectionString);
+                        if (!builder.ShouldSerialize("Min Pool Size"))
                         {
-                            Pooling = true,
-                            MinPoolSize = MinPoolSize,
-                            MaxPoolSize = MaxPoolSize
-                        };
-                        _connectionString = builder.ConnectionString;
+                            builder.MinPoolSize = MinPoolSize;
+                        }
+                        if (!builder.ShouldSerialize("Max Pool Size"))
+                        {
+                            builder.MaxPoolSize = MaxPoolSize;
+                        }
+                        return builder.ConnectionString;
                     }
-                    break;
                 case DatabaseType.PostgreSQL:
                     {
-                        var builder = new Npgsql.NpgsqlConnectionStringBuilder(connectionString)
+                        var builder = new Npgsql.NpgsqlConnectionStringBuilder(connectionString);
+                        if (!builder.ShouldSerialize("MinPoolSize"))
                         {
-                            Pooling = true,
-                            MinPoolSize = MinPoolSize,
-                            MaxPoolSize = MaxPoolSize
-                        };
-                        _connectionString = builder.ConnectionString;
+                            builder.MinPoolSize = MinPoolSize;
+                        }
+                        if (!builder.ShouldSerialize("MaxPoolSize"))
+                        {
+                            builder.MaxPoolSize = MaxPoolSize;
+                        }
+                        return builder.ConnectionString;
                     }
-                    break;
                 default:
-                    throw new NotSupportedException($"Database type {databaseType} is not supported by {nameof(SqlConnectionFactory)}.");
+                    throw new NotSupportedException($"Database type {_databaseType} is not supported by {nameof(SqlConnectionFactory)}.");
             }
         }
 
@@ -160,6 +237,8 @@ namespace Gurux.DLMS.AMI.Db
                 DatabaseType.PostgreSQL => new Npgsql.NpgsqlConnection(_connectionString),
                 _ => throw new NotSupportedException($"Database type {_databaseType} is not supported by {nameof(SqlConnectionFactory)}."),
             };
+            long start = Stopwatch.GetTimestamp();
+            _waiting.Add(1);
             try
             {
                 await con.OpenAsync(cancellationToken);
@@ -172,12 +251,36 @@ namespace Gurux.DLMS.AMI.Db
                     command.CommandText = "SET TRANSACTION ISOLATION LEVEL READ COMMITTED";
                     await command.ExecuteNonQueryAsync(cancellationToken);
                 }
+                if (_active.Enabled)
+                {
+                    con.StateChange += OnSessionClosed;
+                    _active.Add(1);
+                }
                 return con;
             }
-            catch
+            catch (Exception error)
             {
+                _failures.Add(1, new KeyValuePair<string, object?>("exception", error.GetType().Name));
                 await con.DisposeAsync();
                 throw;
+            }
+            finally
+            {
+                _waiting.Add(-1);
+                _duration.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            }
+        }
+
+        /// <summary>Ends a tracked checkout when the session closes or becomes unusable.</summary>
+        /// <param name="sender">Provider handle that raised the event.</param>
+        /// <param name="change">Previous and current connection states.</param>
+        private static void OnSessionClosed(object? sender, System.Data.StateChangeEventArgs change)
+        {
+            if (sender is DbConnection connection &&
+                change.CurrentState is System.Data.ConnectionState.Closed or System.Data.ConnectionState.Broken)
+            {
+                connection.StateChange -= OnSessionClosed;
+                _active.Add(-1);
             }
         }
 
@@ -210,9 +313,18 @@ namespace Gurux.DLMS.AMI.Db
             // otherwise spuriously return no rows, including active-user authorization checks.
             var profile = QueryCache;
             var cache = profile == null ? null : new GXQueryCache(profile.CacheTime, profile.DatabaseType);
-            var ret = new GXDbConnection(await CreateOpenConnectionAsync(cancellationToken), null, cache);
-            ConfigureConnectionDiagnostics(ret, notifySqlExcution);
-            return ret;
+            var connection = await CreateOpenConnectionAsync(cancellationToken);
+            try
+            {
+                var db = new GXDbConnection(connection, null, cache);
+                ConfigureConnectionDiagnostics(db, notifySqlExcution);
+                return db;
+            }
+            catch
+            {
+                await connection.DisposeAsync();
+                throw;
+            }
         }
     }
 }

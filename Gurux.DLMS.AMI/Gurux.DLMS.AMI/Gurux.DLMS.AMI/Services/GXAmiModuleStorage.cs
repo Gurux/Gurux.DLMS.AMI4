@@ -32,6 +32,7 @@ using Gurux.DLMS.AMI.Services;
 using Gurux.DLMS.AMI.Shared.DTOs.Module;
 using Gurux.Service.Orm;
 using Gurux.Service.Orm.Model;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -47,10 +48,21 @@ namespace Gurux.DLMS.AMI.Server.Services
     public sealed class GXAmiModuleStorage(IDbConnectionFactory factory,
         IGXAmiAtomicOperation atomic, IServiceProvider services) : IGXAmiModuleStorage
     {
-        /// <summary>
-        /// Serializes schema preparation within this host process.
-        /// </summary>
-        private static readonly SemaphoreSlim _schemaGate = new(1, 1);
+        /// <summary>Shares successful validation across scopes without retaining retired database factories.</summary>
+        private static readonly ConditionalWeakTable<IDbConnectionFactory, Preparation> _preparations = new();
+
+        /// <summary>Coordinates validation and physical expiry cleanup for one database.</summary>
+        private sealed class Preparation
+        {
+            /// <summary>Serializes only maintenance for this factory.</summary>
+            internal readonly SemaphoreSlim Gate = new(1, 1);
+
+            /// <summary>Monotonic deadline for detecting external schema changes.</summary>
+            internal long ValidateAfter;
+
+            /// <summary>Monotonic deadline for deleting expired rows.</summary>
+            internal long CleanAfter;
+        }
 
         /// <summary>
         /// Gets the localized message for a conflicting module storage mutation.
@@ -60,23 +72,43 @@ namespace Gurux.DLMS.AMI.Server.Services
         /// <inheritdoc/>
         public async Task InitializeAsync(CancellationToken cancellationToken = default)
         {
-            await _schemaGate.WaitAsync(cancellationToken);
+            var state = _preparations.GetOrCreateValue(factory);
+            await state.Gate.WaitAsync(cancellationToken);
             try
             {
-                await using var db = await factory.GetConnectionAsync(cancellationToken);
-                var schema = new GXSchemaManager(db);
-                if (!schema.TableExist<GXModuleOperation>())
+                long tick = Environment.TickCount64;
+                if (tick < state.ValidateAfter && tick < Volatile.Read(ref state.CleanAfter))
                 {
-                    schema.CreateTable<GXModuleOperation>(false, false);
+                    return;
                 }
-                await GXModuleStorageSchema.EnsureAsync(db.Connection, db.GetTableName<GXModuleOperation>(),
-                    db.GetTableName<GXModuleProperty>(), cancellationToken);
-                var now = DateTimeOffset.UtcNow;
-                await db.DeleteAsync(GXDeleteArgs.Delete<GXModuleOperation>(item => item.Expires != null && item.Expires <= now), cancellationToken);
+                await using var db = await factory.GetConnectionAsync(cancellationToken);
+                if (tick >= state.ValidateAfter)
+                {
+                    var schema = new GXSchemaManager(db);
+                    if (!schema.TableExist<GXModuleOperation>())
+                    {
+                        schema.CreateTable<GXModuleOperation>(false, false);
+                    }
+                    await GXModuleStorageSchema.EnsureAsync(db.Connection, db.GetTableName<GXModuleOperation>(),
+                        db.GetTableName<GXModuleProperty>(), cancellationToken);
+                    state.ValidateAfter = tick + 300_000;
+                }
+                if (tick >= Volatile.Read(ref state.CleanAfter))
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    await db.DeleteAsync(GXDeleteArgs.Delete<GXModuleOperation>(item =>
+                        item.Expires != null && item.Expires <= now), cancellationToken);
+                    Volatile.Write(ref state.CleanAfter, tick + 300_000);
+                }
+            }
+            catch
+            {
+                state.ValidateAfter = 0;
+                throw;
             }
             finally
             {
-                _schemaGate.Release();
+                state.Gate.Release();
             }
         }
 
@@ -175,6 +207,10 @@ namespace Gurux.DLMS.AMI.Server.Services
                 }
                 value.ConcurrencyStamp = (await db.SingleOrDefaultAsync<GXModuleOperation>(
                     GXSelectArgs.SelectAll<GXModuleOperation>(item => item.Id == id), cancellationToken))!.ConcurrencyStamp;
+            }
+            if (value.Expires <= DateTimeOffset.UtcNow)
+            {
+                Volatile.Write(ref _preparations.GetOrCreateValue(factory).CleanAfter, 0);
             }
         }
 

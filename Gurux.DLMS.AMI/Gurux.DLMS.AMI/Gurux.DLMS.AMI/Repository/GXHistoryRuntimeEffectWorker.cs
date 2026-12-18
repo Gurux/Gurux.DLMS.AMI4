@@ -39,16 +39,18 @@ public sealed class GXHistoryRuntimeEffectWorker(IDbConnectionFactory factory, I
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        var polling = new GXIdlePolling("HISTORY", 10);
         do
         {
-            try { await GXHistoryRuntimeEffects.DispatchPendingAsync(factory, handler, stoppingToken); }
+            bool processed = false;
+            try { processed = await GXHistoryRuntimeEffects.DispatchPendingAsync(factory, handler, stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception error)
             {
                 // Do not include runtime DTO payloads or SQL exception messages in diagnostic logs.
                 logger.LogWarning("Runtime effect retry could not access pending updates ({ErrorType}).", error.GetType().Name);
             }
-        } while (await timer.WaitForNextTickAsync(stoppingToken));
+            await Task.Delay(polling.Next(processed), stoppingToken);
+        } while (!stoppingToken.IsCancellationRequested);
     }
 }

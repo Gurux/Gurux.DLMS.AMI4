@@ -144,7 +144,12 @@ internal static class GXHistoryRuntimeEffects
     }
 
     /// <summary>Delivers current pending updates; failures stay durable for a later attempt.</summary>
-    internal static async Task DispatchPendingAsync(IDbConnectionFactory factory, IWorkflowHandler handler,
+    /// <param name="factory">Database containing durable effects.</param>
+    /// <param name="handler">Applies workflow and script changes.</param>
+    /// <param name="token">Cancels dispatch and database access.</param>
+    /// <returns>True when at least one effect was delivered and acknowledged.</returns>
+    /// <exception cref="InvalidOperationException">A configuration transaction is still active.</exception>
+    internal static async Task<bool> DispatchPendingAsync(IDbConnectionFactory factory, IWorkflowHandler handler,
         CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(factory);
@@ -159,6 +164,7 @@ internal static class GXHistoryRuntimeEffects
         {
             await using var db = await factory.GetConnectionAsync(token, notifySqlExcution: false);
             var keys = await db.SelectAsync<GXChangeHistoryRuntimeEffect>(GXSelectArgs.Select<GXChangeHistoryRuntimeEffect>(e => e.Id), token);
+            bool processed = false;
             foreach (var pending in keys)
             {
                 token.ThrowIfCancellationRequested();
@@ -174,6 +180,7 @@ internal static class GXHistoryRuntimeEffects
                     await DeliverAsync(db, row, handler, token);
                     var version = row.Version;
                     await db.DeleteAsync(GXDeleteArgs.Delete<GXChangeHistoryRuntimeEffect>(e => e.Id == row.Id && e.Version == version), token);
+                    processed = true;
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception error)
@@ -182,6 +189,7 @@ internal static class GXHistoryRuntimeEffects
                     Trace.TraceError("Runtime effect {0}/{1} remains pending ({2}).", row.Kind, row.EntityId, error.GetType().Name);
                 }
             }
+            return processed;
         }
         finally { _dispatchGate.Release(); }
     }

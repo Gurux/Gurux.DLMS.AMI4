@@ -104,10 +104,20 @@ namespace Gurux.DLMS.AMI
             }
             using var loggerFactory = LoggerFactory.Create(logging => logging.AddConsole());
             ILogger<GXConfiguration> logger = loggerFactory.CreateLogger<GXConfiguration>();
-            GXDbConnection? connection = await ServerSettings.ConnectToDatabase(builder, logger);
-            if (await GXSettings.TryHandleCliCommandAsync(connection, cliCommand, logger))
+            bool hasAdministrator;
+            await using (var connection = await ServerSettings.ConnectToDatabase(builder, logger))
             {
-                return;
+                bool handled = await GXSettings.TryHandleCliCommandAsync(connection, cliCommand, logger);
+                // Update prepares the index after upgrading legacy columns. Init and Reset may recreate the table.
+                if (connection != null && cliCommand != CliCommand.Update)
+                {
+                    Server.Services.GXWorkflowPublication.Ensure(connection);
+                }
+                if (handled)
+                {
+                    return;
+                }
+                hasAdministrator = connection != null && await ServerSettings.GetDefaultAdminUserAsync(connection) != null;
             }
 
             ServerSettings.ServerAddress = builder.Configuration.GetSection("Server").Get<ServerOptions>()?.Address ?? throw new InvalidOperationException("The Server:Address setting is missing.");
@@ -422,7 +432,7 @@ namespace Gurux.DLMS.AMI
             }
             app.UseAmiStatusCodePages();
 
-            if (connection != null && (await ServerSettings.GetDefaultAdminUserAsync(connection)) != null)
+            if (hasAdministrator)
             {
                 app.UseMaintenanceModeHandler();
             }
