@@ -36,16 +36,16 @@
         </Content>
     </ItemGroup>
     <ItemGroup>
-        <PackageReference Include="Gurux.DLMS.AMI.Script" Version="4.1.2612.902" />
-        <PackageReference Include="Gurux.DLMS.AMI.Services" Version="4.1.2612.1001" />
-        <PackageReference Include="Gurux.DLMS.DeviceAccess" Version="1.0.2612.701" />
+        <PackageReference Include="Gurux.DLMS.AMI.Script" Version="4.1.2612.1801" />
+        <PackageReference Include="Gurux.DLMS.AMI.Services" Version="4.1.2612.1801" />
+        <PackageReference Include="Gurux.DLMS.DeviceAccess" Version="1.0.2612.1501" />
         <PackageReference Include="Gurux.Net" Version="9.0.2612.1001" />
         <PackageReference Include="Gurux.Serial" Version="9.0.2612.1001" />
         <PackageReference Include="Gurux.Terminal" Version="9.0.2612.1001" />
         <PackageReference Include="Gurux.Updater.Net" Version="1.0.2611.2501" />
-        <PackageReference Include="Gurux.DLMS" Version="9.0.2612.701" />
+        <PackageReference Include="Gurux.DLMS" Version="9.0.2612.1702" />
         <PackageReference Include="Gurux.DLMS.AMI.Http" Version="4.1.2612.901" />
-        <PackageReference Include="Gurux.DLMS.AMI.Shared" Version="4.1.2612.902" />
+        <PackageReference Include="Gurux.DLMS.AMI.Shared" Version="4.1.2612.1801" />
         <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="11.0.1" />
         <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="11.0.1" />
         <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.1" />
@@ -57,9 +57,10 @@
          Update All, which otherwise attempts to apply the .NET 11 version to .NET 10.
          Update these explicit versions here when upgrading each target framework. -->
     <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+        <PackageReference Include="Microsoft.Extensions.Validation" Version="11.0.1" IsImplicitlyDefined="true" />
     </ItemGroup>
     <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-        <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
+        <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" IsImplicitlyDefined="true" />
     </ItemGroup>
 
     <ItemGroup>
