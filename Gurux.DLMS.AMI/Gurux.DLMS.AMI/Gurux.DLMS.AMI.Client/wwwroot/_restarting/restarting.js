@@ -38,6 +38,7 @@
     const standalone = document.body?.hasAttribute('data-ami-restarting');
     let active = false;
     let recovering = false;
+    let retrying = false;
     let pending;
     let timer;
     let messages;
@@ -99,6 +100,13 @@
     function isBackend(url) {
         return url.origin === location.origin && (url.pathname.startsWith(api.pathname) || url.pathname === version.pathname);
     }
+    function confirmOutage() {
+        // A single slow request during startup must not trigger a page reload.
+        if (retrying) {
+            show();
+        }
+        retrying = true;
+    }
     async function check() {
         if (pending || recovering) {
             return pending;
@@ -114,6 +122,7 @@
                 const value = response.ok ? (await response.text()).trim() : '';
                 const ready = /^\d+\.\d+\.\d+(?:\.\d+)?(?:[-+][A-Za-z0-9.+-]+)?$/.test(value);
                 if (ready) {
+                    retrying = false;
                     if (active) {
                         recovering = true;
                         if (location.pathname.startsWith(assets.pathname)) {
@@ -123,15 +132,15 @@
                         }
                     }
                 } else {
-                    show();
+                    confirmOutage();
                 }
             } catch {
-                show();
+                confirmOutage();
             } finally {
                 clearTimeout(timeout);
                 pending = null;
                 if (!recovering) {
-                    schedule(active ? 2000 : 5000);
+                    schedule(active || retrying ? 2000 : 5000);
                 }
             }
         })();
