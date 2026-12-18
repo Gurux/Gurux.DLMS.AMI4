@@ -37,6 +37,8 @@ namespace Gurux.DLMS.AMI.Shared.DTOs.Workflow;
 /// One record represents one execution, such as a device read, device write, or schedule run.
 /// Related executions can be linked using ParentId. Lifecycle changes are managed by IWorkflowOperationRepository.
 /// </remarks>
+[IndexCollection(false, nameof(Code), nameof(State), nameof(Started), nameof(Id), Name = "Queue")]
+[IndexCollection(false, nameof(PublicationPending), nameof(Started), nameof(Id), Name = "Publication")]
 public sealed class GXWorkflowOperation : IUnique<Guid>
 {
     /// <summary>Stable identifier of this execution, reused for lifecycle retries.</summary>
@@ -102,6 +104,14 @@ public sealed class GXWorkflowOperation : IUnique<Guid>
 
     /// <summary>Server-managed acknowledgement of the registered finish event.</summary>
     public bool FinishedPublished { get; set; }
+
+    /// <summary>Gets the database-generated recovery key. Only explicit false acknowledgements count as pending.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    [ComputedColumn("CASE WHEN Code <> 'workflow.event' AND Code <> 'workflow.delivery' " +
+        "AND (StartedPublished = 0 OR (Finished IS NOT NULL AND (OutcomePublished = 0 OR FinishedPublished = 0))) THEN 1 ELSE 0 END",
+        PostgreSqlExpression = "CASE WHEN Code <> 'workflow.event' AND Code <> 'workflow.delivery' " +
+        "AND (StartedPublished = FALSE OR (Finished IS NOT NULL AND (OutcomePublished = FALSE OR FinishedPublished = FALSE))) THEN 1 ELSE 0 END")]
+    public int PublicationPending { get; set; }
 
     /// <summary>Server-owned lease identifying the worker currently processing an internal delivery.</summary>
     public Guid? LeaseId { get; set; }
