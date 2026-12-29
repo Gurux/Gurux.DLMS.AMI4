@@ -90,6 +90,16 @@ public sealed class GXModuleAnonymousAccessStore(Func<CancellationToken, Task<GX
         {
             throw new ArgumentException(Properties.Resources.ModuleAnonymousEndpointNotDeclared, nameof(endpoints));
         }
+        await SetReviewedAsync(moduleId, routes, token);
+    }
+
+    /// <summary>Persists routes validated against the active module, including routes outside the module API prefix.</summary>
+    /// <param name="moduleId">Identity of the module whose declarations were reviewed.</param>
+    /// <param name="routes">Detached, sorted snapshot of approved method and route pairs.</param>
+    /// <param name="token">Cancels persistence before the approvals are published.</param>
+    /// <returns>A task completing when the updated approvals are available to request handlers.</returns>
+    internal async Task SetReviewedAsync(string moduleId, string[] routes, CancellationToken token)
+    {
         await _gate.WaitAsync(token);
         try
         {

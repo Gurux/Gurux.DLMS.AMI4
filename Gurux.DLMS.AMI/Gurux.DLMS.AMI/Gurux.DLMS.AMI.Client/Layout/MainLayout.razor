@@ -29,20 +29,12 @@
 
 @using Gurux.DLMS.AMI.Client.Internal
 @using MenuLocation = Gurux.DLMS.AMI.Shared.Enums.MenuLocation
-@using Gurux.DLMS.AMI.Shared.DIs
-@using Gurux.DLMS.AMI.Shared.DTOs
-@using Gurux.DLMS.AMI.Shared.Rest;
-
 @using Gurux.UI.Component.Toaster
 @using Gurux.UI.Components.Enums
 @using Gurux.UI.Components.Help
-@using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
 @using Gurux.DLMS.AMI.Shared.DTOs.Enums
 @using System.Security.Claims
-@using System.Globalization
-@using System.Diagnostics
-@using System.Text.Json
 
 @inject NavigationManager NavigationManager
 @implements IAsyncDisposable
@@ -57,146 +49,146 @@
 
 <AmiThemeProvider>
 
-<AmiHelpPanel />
-<AuthorizeView>
-    <Authorized Context="communityUser">
-        <ScriptCommunityNotifications @key="communityUser.User.FindFirst(ClaimTypes.NameIdentifier)?.Value" />
-    </Authorized>
-</AuthorizeView>
-<div class="page">
-    <header class="layout-header">
-        @foreach (var block in GetBlocks(BlockLocation.Header))
-        {
-            <div class="@GetVisibilityClass(block.Visibility)">
-                <BlockModule Location="@block.Location" Blocks="@(new[] { block })" />
-            </div>
-        }
-    </header>
-    <GXSpinner />
-    <div class="layout-body @(FillSidebarsBetweenHeaderAndFooter ? "fill-sidebars" : string.Empty)">
-        <aside class="sidebar sidebar-left">
-            <LayoutNavigationMenus Location="MenuLocation.Left" />
-            @if (GetBlocks(BlockLocation.SidebarLeft).Any())
+    <AmiHelpPanel />
+    <AuthorizeView>
+        <Authorized Context="communityUser">
+            <ScriptCommunityNotifications @key="communityUser.User.FindFirst(ClaimTypes.NameIdentifier)?.Value" />
+        </Authorized>
+    </AuthorizeView>
+    <div class="page">
+        <header class="layout-header">
+            @foreach (var block in GetBlocks(BlockLocation.Header))
             {
-                @foreach (var block in GetBlocks(BlockLocation.SidebarLeft))
+                <div class="@GetVisibilityClass(block.Visibility)">
+                    <BlockModule Location="@block.Location" Blocks="@(new[] { block })" />
+                </div>
+            }
+        </header>
+        <GXSpinner />
+        <div class="layout-body @(FillSidebarsBetweenHeaderAndFooter ? "fill-sidebars" : string.Empty)">
+            <aside class="sidebar sidebar-left">
+                <LayoutNavigationMenus Location="MenuLocation.Left" />
+                @if (GetBlocks(BlockLocation.SidebarLeft).Any())
+                {
+                    @foreach (var block in GetBlocks(BlockLocation.SidebarLeft))
+                    {
+                        <div class="@GetVisibilityClass(block.Visibility)">
+                            <BlockModule Location="@block.Location" Blocks="@(new[] { block })">
+                            </BlockModule>
+                        </div>
+                    }
+                }
+                else
+                {
+                    @*Show default navigation menu.*@
+                    <NavMenuHeader />
+                    <NavMenu />
+                }
+            </aside>
+            <main>
+                @foreach (var block in GetBlocks(BlockLocation.ContentHeader))
                 {
                     <div class="@GetVisibilityClass(block.Visibility)">
-                        <BlockModule Location="@block.Location" Blocks="@(new[] { block })">
-                        </BlockModule>
+                        <BlockModule Location="@block.Location" Blocks="@(new[] { block })" />
+                    </div>
+                }
+
+                <div class="top-row px-4 auth">
+                    <LayoutNavigationMenus Location="MenuLocation.Top" />
+                    <FavoriteTile />
+                    <AmiBreadcrumb Items="@GetDeviceObjectBreadcrumbs()" class="me-auto" />
+                    <GXMenuBar MenuId="@GXEditorMenu.MenuId" ProtectedMenuIds="@_protectedMenus"
+                               PreserveCommandsOnNavigation="@GXTabRoutes.IsTabNavigation"
+                               WarnOnUnsavedChanges="true"
+                               UnsavedChangesTitle="@Properties.Resources.UnsavedChanges"
+                               UnsavedChangesMessage="@Properties.Resources.DiscardChangesQuestion"
+                               DiscardChangesText="@Properties.Resources.DiscardChanges" StayText="@Properties.Resources.Cancel" />
+                    <GXMenuBar NavigationGuardEnabled="false" />
+                    <LoginDisplay @ref="_loginDisplay" />
+                    <AuthorizeView>
+                        <Authorized Context="auth">
+                            <a href="Account/Manage" class="user-profile-link" aria-label="@Properties.Resources.User">
+                                <UserProfileAvatar />
+                            </a>
+                        </Authorized>
+                    </AuthorizeView>
+                    <a href="/about/true" @onclick="OpenAbout" @onclick:preventDefault="true">
+                        <GXLocalizedText Value="@Properties.Resources.About" />
+                    </a>
+                    <GXHelp />
+                </div>
+                <GXNotificationsTile />
+                <MaintenanceBanner OnBlockingChanged="@(blocking => _maintenanceBlocked = blocking)" />
+                <GXToaster />
+                @if (!_maintenanceBlocked || NavigationManager.ToBaseRelativePath(NavigationManager.Uri).StartsWith("Account/", StringComparison.OrdinalIgnoreCase))
+                {
+                    <div class="content px-4">
+                        <GXErrorBoundary RecoveryKey="@NavigationManager.Uri">
+                            <ChildContent>
+                                <article class="content">
+                                    @foreach (var block in GetBlocks(BlockLocation.Content))
+                                    {
+                                        <div class="@GetVisibilityClass(block.Visibility)">
+                                            <BlockModule Location="@block.Location" Blocks="@(new[] { block })" />
+                                        </div>
+                                    }
+                                    <ModuleWrapper></ModuleWrapper>
+                                    <CascadingValue Value="this" IsFixed="true">
+                                        @Body
+                                    </CascadingValue>
+                                </article>
+                            </ChildContent>
+                        </GXErrorBoundary>
+                    </div>
+                }
+                @foreach (var block in GetBlocks(BlockLocation.ContentFooter))
+                {
+                    <div class="@GetVisibilityClass(block.Visibility)">
+                        <BlockModule Location="@block.Location" Blocks="@(new[] { block })" />
+                    </div>
+                }
+                <LayoutNavigationMenus Location="MenuLocation.Bottom" />
+            </main>
+            <aside class="sidebar sidebar-right @GetAreaVisibilityClass(BlockLocation.SidebarRight)">
+                <LayoutNavigationMenus Location="MenuLocation.Right" />
+                @foreach (var block in GetBlocks(BlockLocation.SidebarRight))
+                {
+                    <BlockModule Location="@block.Location" Blocks="@(new[] { block })" />
+                }
+            </aside>
+        </div>
+        <footer class="layout-footer">
+            <LayoutNavigationMenus Location="MenuLocation.Footer" />
+            @if (GetBlocks(BlockLocation.Footer).Any())
+            {
+                @foreach (var block in GetBlocks(BlockLocation.Footer))
+                {
+                    <div class="@GetVisibilityClass(block.Visibility)">
+                        <BlockModule Location="@block.Location" Blocks="@(new[] { block })" />
                     </div>
                 }
             }
             else
             {
-                @*Show default navigation menu.*@
-                <NavMenuHeader />
-                <NavMenu />
+                @*Show default footer content here if no blocks are available*@
+                <img src='footer.png' style='position: absolute; bottom: 0; left: 0; height: 3px; width: 100%;' />
+                <img src='leaf.png' style='position: absolute; bottom: 0; left: 0;' />
+                <img src='factory.png' style='position: absolute; bottom: 0; right: 0;' />
             }
-        </aside>
-        <main>
-            @foreach (var block in GetBlocks(BlockLocation.ContentHeader))
-            {
-                <div class="@GetVisibilityClass(block.Visibility)">
-                    <BlockModule Location="@block.Location" Blocks="@(new[] { block })" />
-                </div>
-            }
-
-            <div class="top-row px-4 auth">
-                <LayoutNavigationMenus Location="MenuLocation.Top" />
-                <FavoriteTile />
-                <AmiBreadcrumb Items="@GetDeviceObjectBreadcrumbs()" class="me-auto" />
-                <GXMenuBar MenuId="@GXEditorMenu.MenuId" ProtectedMenuIds="@_protectedMenus"
-                           PreserveCommandsOnNavigation="@GXTabRoutes.IsTabNavigation"
-                           WarnOnUnsavedChanges="true"
-                           UnsavedChangesTitle="@Properties.Resources.UnsavedChanges"
-                           UnsavedChangesMessage="@Properties.Resources.DiscardChangesQuestion"
-                           DiscardChangesText="@Properties.Resources.DiscardChanges" StayText="@Properties.Resources.Cancel" />
-                <GXMenuBar NavigationGuardEnabled="false" />
-                <LoginDisplay @ref="_loginDisplay" />
-                <AuthorizeView>
-                    <Authorized Context="auth">
-                        <a href="Account/Manage" class="user-profile-link" aria-label="@Properties.Resources.User">
-                            <UserProfileAvatar />
-                        </a>
-                    </Authorized>
-                </AuthorizeView>
-                <a href="/about/true" @onclick="OpenAbout" @onclick:preventDefault="true">
-                    <GXLocalizedText Value="@Properties.Resources.About" />
-                </a>
-                <GXHelp />
-            </div>
-            <GXNotificationsTile />
-            <MaintenanceBanner OnBlockingChanged="@(blocking => _maintenanceBlocked = blocking)" />
-            <GXToaster />
-            @if (!_maintenanceBlocked || NavigationManager.ToBaseRelativePath(NavigationManager.Uri).StartsWith("Account/", StringComparison.OrdinalIgnoreCase))
-            {
-                <div class="content px-4">
-                    <GXErrorBoundary RecoveryKey="@NavigationManager.Uri">
-                        <ChildContent>
-                            <article class="content">
-                                @foreach (var block in GetBlocks(BlockLocation.Content))
-                                {
-                                    <div class="@GetVisibilityClass(block.Visibility)">
-                                        <BlockModule Location="@block.Location" Blocks="@(new[] { block })" />
-                                    </div>
-                                }
-                                <ModuleWrapper></ModuleWrapper>
-                                <CascadingValue Value="this" IsFixed="true">
-                                    @Body
-                                </CascadingValue>
-                            </article>
-                        </ChildContent>
-                    </GXErrorBoundary>
-                </div>
-            }
-            @foreach (var block in GetBlocks(BlockLocation.ContentFooter))
-            {
-                <div class="@GetVisibilityClass(block.Visibility)">
-                    <BlockModule Location="@block.Location" Blocks="@(new[] { block })" />
-                </div>
-            }
-            <LayoutNavigationMenus Location="MenuLocation.Bottom" />
-        </main>
-        <aside class="sidebar sidebar-right @GetAreaVisibilityClass(BlockLocation.SidebarRight)">
-            <LayoutNavigationMenus Location="MenuLocation.Right" />
-            @foreach (var block in GetBlocks(BlockLocation.SidebarRight))
-            {
-                <BlockModule Location="@block.Location" Blocks="@(new[] { block })" />
-            }
-        </aside>
+        </footer>
     </div>
-    <footer class="layout-footer">
-        <LayoutNavigationMenus Location="MenuLocation.Footer" />
-        @if (GetBlocks(BlockLocation.Footer).Any())
-        {
-            @foreach (var block in GetBlocks(BlockLocation.Footer))
-            {
-                <div class="@GetVisibilityClass(block.Visibility)">
-                    <BlockModule Location="@block.Location" Blocks="@(new[] { block })" />
-                </div>
-            }
-        }
-        else
-        {
-            @*Show default footer content here if no blocks are available*@
-            <img src='footer.png' style='position: absolute; bottom: 0; left: 0; height: 3px; width: 100%;' />
-            <img src='leaf.png' style='position: absolute; bottom: 0; left: 0;' />
-            <img src='factory.png' style='position: absolute; bottom: 0; right: 0;' />
-        }
-    </footer>
-</div>
-<AmiConfirmationHost />
-<div id="blazor-error-ui" data-nosnippet>
-    @Gurux.DLMS.AMI.Client.Properties.Resources.AnUnhandledErrorHasOccurred
-    <a href="." class="reload">@Properties.Resources.Reload</a>
-    <span class="dismiss">🗙</span>
-</div>
-@if (_showAbout)
-{
-    <Gurux.DLMS.AMI.Client.Pages.About Show="true" OnClosed="CloseAbout" />
-}
-<ModuleViews Area="Gurux.DLMS.AMI.Module.Enums.AmiViewArea.Application"
-             Display="Gurux.DLMS.AMI.Module.Enums.AmiViewDisplay.Append" />
+    <AmiConfirmationHost />
+    <div id="blazor-error-ui" data-nosnippet>
+        @Gurux.DLMS.AMI.Client.Properties.Resources.AnUnhandledErrorHasOccurred
+        <a href="." class="reload">@Properties.Resources.Reload</a>
+        <span class="dismiss">🗙</span>
+    </div>
+    @if (_showAbout)
+    {
+        <Gurux.DLMS.AMI.Client.Pages.About Show="true" OnClosed="CloseAbout" />
+    }
+    <ModuleViews Area="Gurux.DLMS.AMI.Module.Enums.AmiViewArea.Application"
+                 Display="Gurux.DLMS.AMI.Module.Enums.AmiViewDisplay.Append" />
 
 </AmiThemeProvider>
 
@@ -291,6 +283,7 @@
     /// <summary>Records whether maintenance mode currently blocks the operation.</summary>
     private bool _maintenanceBlocked;
 
+    /// <summary>Starts resource loading and connects notification handlers for the layout.</summary>
     protected override void OnInitialized()
     {
         _blockStorage = Services.GetService<IAmiBlockStorage>();
@@ -343,27 +336,20 @@
                         {
                             Status?.ShowInformation(info, closable);
                         };
-                        if (ResourceStorage != null)
+                        // The initial request also resolves language, culture and icon packs.
+                        // A concurrent localization update would invalidate that request.
+                        if (ResourceStorage is { } storage && !ReferenceEquals(storage, _initialResources))
                         {
                             try
                             {
-                                _ = ResourceStorage.UpdateLocalizationAsync();
+                                await storage.UpdateLocalizationAsync();
+                                _iconPacks = await storage.GetCurrentIconPacksAsync();
+                                await InvokeAsync(StateHasChanged);
                             }
                             catch (Exception ex)
                             {
-                                Logger.LogError(ex.Message);
-                                //It's OK if this fails.
+                                Logger.LogWarning(ex, "Cannot refresh layout resources.");
                             }
-                            _ = ResourceStorage.GetCurrentIconPacksAsync().ContinueWith(t2 =>
-                                {
-                                    if (_iconPacks != null)
-                                    {
-                                        foreach (var ip in _iconPacks)
-                                        {
-                                            Logger.LogDebug("Iconpack: {0}", ip);
-                                        }
-                                    }
-                                });
                         }
                     });
                 }

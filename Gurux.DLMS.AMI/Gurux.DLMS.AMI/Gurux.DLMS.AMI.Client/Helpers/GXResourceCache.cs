@@ -206,7 +206,7 @@ internal sealed class GXResourceCache(ILogger logger)
                 group.ConditionalLoaded = true;
                 await WriteAsync(storage, groupKey, "current", JsonSerializer.Serialize(group.ConditionalValue));
             }
-            else
+            else if (result.Version != state.Version || result.Values.Count != 0 || group.Version == null)
             {
                 if (!DateTimeOffset.TryParse(result.Version, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var version))
                 {

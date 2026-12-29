@@ -45,6 +45,25 @@ namespace Gurux.DLMS.AMI.Server.Repository
     {
         private readonly INotificationRepository _notificationRepository = notificationRepository;
 
+        /// <summary>Returns only enabled badge and toast sources visible to the signed-in user.</summary>
+        /// <param name="cancellationToken">Cancels the authorized notification lookup.</param>
+        /// <returns>Current source lists or HTTP 304 when the cached version is current.</returns>
+        [HttpGet("Preferences")]
+        [Authorize(Policy = GXNotificationPolicies.View)]
+        public async Task<IActionResult> Preferences(CancellationToken cancellationToken)
+        {
+            var request = new ListNotifications { Filter = new Shared.DTOs.Notification.GXNotification { Enabled = true } };
+            var items = (await _notificationRepository.ListAsync(request, null, cancellationToken))
+                .Where(n => n.Enabled == true && n.Removed == null && n.Type?.Code is "BADGE" or "TOASTER")
+                .ToArray();
+            var sources = items.GroupBy(n => n.Type!.Code!)
+                .OrderBy(group => group.Key, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.SelectMany(n => n.Sources ?? [])
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
+            return Internal.GXNotificationPreferenceResponse.Create(HttpContext,
+                items.Max(n => n.Updated ?? n.CreationTime), sources);
+        }
+
         /// <summary>
         /// Get notification information.
         /// </summary>

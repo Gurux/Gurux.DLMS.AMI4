@@ -42,6 +42,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Gurux.DLMS.AMI.Module;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -853,7 +854,8 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
             }
         }
     }
-    /// <summary>Performs the get owned endpoints operation.</summary>
+    /// <summary>Publishes module data sources with host-controlled authorization metadata.</summary>
+    /// <returns>A snapshot bound to the active module generations.</returns>
     public IReadOnlyList<Endpoint> GetOwnedEndpoints()
     {
         lock (_sync)
@@ -862,33 +864,38 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
             {
                 string id = p.Key, generation = p.Value.Generation, key = pair.Key;
                 Task dispatch(HttpContext http) => DispatchOwnedEndpointAsync(id, generation, key, http);
+                // Treat source AllowAnonymous metadata as a declaration, never as host consent.
+                var metadata = pair.Value.Metadata.Where(item => item is not IAllowAnonymous).ToList();
+                var methods = pair.Value.Metadata.GetMetadata<IHttpMethodMetadata>();
+                if (methods != null && methods.HttpMethods.Any(method => SourceAllowsAnonymous(id, pair.Value, method)))
+                {
+                    // Dispatch rechecks the exact HTTP method, including on previously published endpoints.
+                    metadata.Add(new AllowAnonymousAttribute());
+                }
+                else
+                {
+                    metadata.Add(new AuthorizeAttribute());
+                }
+                metadata.Add(new AmiModuleRouteOwner(id));
+                metadata.Add(new GXModuleEndpointGeneration(generation, p.Value.AuthenticatorType != null));
+                var published = new EndpointMetadataCollection(metadata);
                 if (pair.Value is RouteEndpoint route)
                 {
-                    var builder = new RouteEndpointBuilder(dispatch, route.RoutePattern, route.Order) { DisplayName = route.DisplayName };
-                    foreach (var metadata in route.Metadata)
-                    {
-                        builder.Metadata.Add(metadata);
-                    }
-
-                    builder.Metadata.Add(new AmiModuleRouteOwner(id));
-                    builder.Metadata.Add(new GXModuleEndpointGeneration(generation, p.Value.AuthenticatorType != null));
-                    return (Endpoint)builder.Build();
+                    return (Endpoint)new RouteEndpoint(dispatch, route.RoutePattern, route.Order, published, route.DisplayName);
                 }
-                return new Endpoint(dispatch, new EndpointMetadataCollection(pair.Value.Metadata.Concat([new AmiModuleRouteOwner(id), new GXModuleEndpointGeneration(generation, p.Value.AuthenticatorType != null)])), pair.Value.DisplayName);
+                return new Endpoint(dispatch, published, pair.Value.DisplayName);
             }))];
         }
     }
-    /// <summary>Performs the dispatch owned endpoint operation.</summary>
+    /// <summary>Enforces current method approvals and module policies before calling a source endpoint.</summary>
     /// <param name="id">The item identifier.</param>
     /// <param name="generation">The generation.</param>
     /// <param name="key">The key.</param>
-    /// <param name="http">The http.</param>
+    /// <param name="http">Incoming request and authenticated principal.</param>
+    /// <returns>A task completing when the request is handled or refused.</returns>
     public async Task DispatchOwnedEndpointAsync(string id, string generation, string key, HttpContext http)
     {
-        if (!await GXModulePolicyAccess.AuthorizeRequestAsync(http, id))
-        {
-            return;
-        }
+
         bool dispatched = false;
         try
         {
@@ -904,6 +911,18 @@ public sealed partial class GXModuleRuntime(IServiceProvider host, IConfiguratio
                 {
                     http.Response.StatusCode = 404;
                     return false;
+                }
+                if (!SourceAllowsAnonymous(id, endpoint, http.Request.Method))
+                {
+                    if (http.User.Identity?.IsAuthenticated != true)
+                    {
+                        http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                        return false;
+                    }
+                    if (!await GXModulePolicyAccess.AuthorizeRequestAsync(http, id))
+                    {
+                        return false;
+                    }
                 }
                 dispatched = true;
                 var services = http.RequestServices;

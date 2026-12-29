@@ -123,6 +123,10 @@ public partial class GXResourceStorage
         }
     }
 
+    /// <summary>Warms the layout from local storage and validates cached groups against the server.</summary>
+    /// <param name="menuNames">Additional menus needed for the current route.</param>
+    /// <param name="texts">Additional source strings to localize during startup.</param>
+    /// <returns>A task that completes after synchronization or fallback to cached resources.</returns>
     private async Task InitializeCoreAsync(string[] menuNames, string[] texts)
     {
         var states = new Dictionary<string, GXResourceCache.InitialState>(StringComparer.Ordinal);
@@ -183,7 +187,7 @@ public partial class GXResourceStorage
                     request.Versions[key] = state.Version;
                 }
 
-                request.Keys[key] = [.. state.Values.Keys];
+                request.Keys[key] = [.. state.Values.Keys.Take(8192)];
                 if (state.UsableOffline)
                 {
                     lock (_changesLock)
@@ -241,7 +245,7 @@ public partial class GXResourceStorage
                     var partition = await Category(entry.Key);
                     if (partition.Category != null)
                     {
-                        await Read(entry.Key, partition.Category, entry.Value.Take(256), partition.Conditional);
+                        await Read(entry.Key, partition.Category, entry.Value.Take(8192), partition.Conditional);
                     }
                 }
             }
@@ -361,7 +365,10 @@ public partial class GXResourceStorage
                         }
                     }
                 }
-                selectedCatalog[pair.Key] = pair.Value.Values.Count == 0 ? [.. state.Values.Keys] : [.. pair.Value.Values.Keys];
+                // A matching version returns only missing keys. Keep the rest for the next startup.
+                selectedCatalog[pair.Key] = pair.Value.Version == state.Version
+                    ? [.. state.Values.Keys.Union(pair.Value.Values.Keys, StringComparer.Ordinal).Take(8192)]
+                    : [.. pair.Value.Values.Keys.Take(8192)];
             }
             if (!InitialCurrent)
             {

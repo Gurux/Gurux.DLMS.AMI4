@@ -122,8 +122,9 @@ public sealed class ResourceController(IMenuRepository menus, IAppearanceReposit
         var names = new HashSet<string>(request.Texts, StringComparer.Ordinal);
         var menuNames = new HashSet<string>(request.MenuNames, StringComparer.Ordinal);
         var preloadHashes = new HashSet<string>(StringComparer.Ordinal);
+        var knownKeys = request.Keys.ToDictionary(pair => pair.Key, pair => pair.Value.ToHashSet(StringComparer.Ordinal));
         bool Needs(string group, string version, string key) => request.Versions.GetValueOrDefault(group) != version ||
-            !request.Keys.TryGetValue(group, out var known) || !known.Contains(key, StringComparer.Ordinal);
+            !knownKeys.TryGetValue(group, out var known) || !known.Contains(key);
         async Task Read(string group, Func<Task> read)
         {
             try
@@ -303,6 +304,12 @@ public sealed class ResourceController(IMenuRepository menus, IAppearanceReposit
         {
             var version = (await appearances.LastChanged((byte)type, cancellationToken) ?? DateTimeOffset.MinValue).ToString("O", CultureInfo.InvariantCulture);
             var group = new GXInitialResourceGroup { Version = version };
+            if (!Needs(name, version, "current"))
+            {
+                response.Resources[name] = group;
+                return;
+            }
+
             var items = (await appearances.ListAsync(new ListAppearances { Filter = new GXAppearance { ResourceType = (byte)type, Enabled = true } }, null, cancellationToken)).ToArray();
             if (type == ResourceType.Theme)
             {
@@ -312,10 +319,7 @@ public sealed class ResourceController(IMenuRepository menus, IAppearanceReposit
                     return;
                 }
 
-                if (Needs(name, version, "current"))
-                {
-                    group.Values["current"] = selected.Value;
-                }
+                group.Values["current"] = selected.Value;
             }
             else
             {
@@ -333,10 +337,7 @@ public sealed class ResourceController(IMenuRepository menus, IAppearanceReposit
                     response.Resources["appearance:iconpack"] = individual;
                     return;
                 }
-                if (Needs(name, version, "current"))
-                {
-                    group.Values["current"] = JsonSerializer.Serialize(items.Select(i => i.Value).Where(v => !string.IsNullOrEmpty(v)));
-                }
+                group.Values["current"] = JsonSerializer.Serialize(items.Select(i => i.Value).Where(v => !string.IsNullOrEmpty(v)));
             }
             response.Resources[name] = group;
         });

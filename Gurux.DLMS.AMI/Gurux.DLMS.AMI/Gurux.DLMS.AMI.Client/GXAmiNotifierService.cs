@@ -30,7 +30,6 @@ using Gurux.DLMS.AMI.Http;
 using Gurux.DLMS.AMI.Shared;
 using Gurux.DLMS.AMI.Shared.DIs;
 using Gurux.DLMS.AMI.Shared.DTOs;
-using Gurux.DLMS.AMI.Shared.DTOs.Notification;
 using Gurux.DLMS.AMI.Shared.DTOs.User;
 using Gurux.DLMS.AMI.Shared.Rest;
 using Gurux.UI.Component.Toaster;
@@ -78,6 +77,8 @@ namespace Gurux.DLMS.AMI.Client
         private readonly IGXToasterService? _toasterService;
         /// <summary>Client services used to obtain resource storage and related notification dependencies.</summary>
         private readonly IServiceProvider _services;
+        /// <summary>Cancels background preference loading when its connection is closed.</summary>
+        private CancellationTokenSource? _startupCancellation;
         /// <summary>Prevents overlapping reads of notification preferences.</summary>
         private readonly SemaphoreSlim _notificationRefresh = new(1, 1);
 
@@ -597,37 +598,16 @@ namespace Gurux.DLMS.AMI.Client
             {
                 await _notificationRefresh.WaitAsync(timeout.Token);
                 acquired = true;
-                var response = await http.PostAsJson<ListNotificationResponse>("api/Notification/List",
-                    new ListNotifications { Filter = new GXNotification { Enabled = true } }, timeout.Token);
-                var notifications = response.Notifications ?? [];
-                List<string> Sources(string type) => [.. notifications
-                    .Where(n => n.Enabled == true && n.Type?.Code== type)
-                    .SelectMany(n => n.Sources ?? [])
-                    .Distinct(StringComparer.Ordinal)];
-                var previousBadgeSources = _userBadgeNotifications;
-                _userBadgeNotifications = Sources("BADGE");
-                GXUserStamp[] badgeStamps;
-                lock (_stamps)
-                {
-                    foreach (var stamp in _stamps)
+                var cache = await GetPreferenceCacheAsync(http);
+                var sources = RefreshPreferenceAsync<Dictionary<string, string[]>>(http, cache,
+                    "api/Notification/Preferences", ApplySourcesAsync, [], timeout.Token);
+                var limit = _toasterService == null ? Task.CompletedTask :
+                    RefreshPreferenceAsync<int>(http, cache, "api/UserProperties/ToasterMaxCount", value =>
                     {
-                        bool Matches(string source) => source == stamp.TargetType ||
-                            source.StartsWith(stamp.TargetType + ".", StringComparison.Ordinal);
-                        var previous = previousBadgeSources.Where(Matches).ToHashSet(StringComparer.Ordinal);
-                        if (previous.Count != 0 && !previous.SetEquals(_userBadgeNotifications.Where(Matches)))
-                        {
-                            stamp.Errors = stamp.Warnings = stamp.Informational = stamp.Verboses = 0;
-                        }
-                    }
-                    badgeStamps = _stamps.Select(BadgeStamp).ToArray();
-                }
-                await ChangedAsync(nameof(IGXHubEvents.StampUpdate), badgeStamps);
-                _userToasterNotifications = Sources("TOASTER");
-                if (_toasterService != null)
-                {
-                    var setting = await http.GetAsJsonAsync<GetUserProperties>("api/UserProperties?name=Ami.Toaster.MaxCount", timeout.Token);
-                    _toasterService.MaxCount = int.TryParse(setting?.Item?.Value, out var count) && count > 0 ? count : 20;
-                }
+                        _toasterService.MaxCount = value > 0 ? value : 20;
+                        return Task.CompletedTask;
+                    }, 20, timeout.Token);
+                await Task.WhenAll(sources, limit);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -646,11 +626,55 @@ namespace Gurux.DLMS.AMI.Client
             }
         }
 
-        /// <summary>Starts the SignalR connection and restores user stamps and notification preferences.</summary>
+        /// <summary>Updates active sources and clears stamp counts whose badge subscriptions changed.</summary>
+        /// <param name="sources">Enabled notification sources grouped by delivery type.</param>
+        /// <returns>A task that completes after badge subscribers have received the updated counts.</returns>
+        private async Task ApplySourcesAsync(Dictionary<string, string[]> sources)
+        {
+            var previousBadgeSources = _userBadgeNotifications;
+            _userBadgeNotifications = [.. sources.GetValueOrDefault("BADGE") ?? []];
+            GXUserStamp[] badgeStamps;
+            lock (_stamps)
+            {
+                foreach (var stamp in _stamps)
+                {
+                    bool Matches(string source) => source == stamp.TargetType ||
+                        source.StartsWith(stamp.TargetType + ".", StringComparison.Ordinal);
+                    var previous = previousBadgeSources.Where(Matches).ToHashSet(StringComparer.Ordinal);
+                    if (previous.Count != 0 && !previous.SetEquals(_userBadgeNotifications.Where(Matches)))
+                    {
+                        stamp.Errors = stamp.Warnings = stamp.Informational = stamp.Verboses = 0;
+                    }
+                }
+                badgeStamps = _stamps.Select(BadgeStamp).ToArray();
+            }
+            await ChangedAsync(nameof(IGXHubEvents.StampUpdate), badgeStamps);
+            _userToasterNotifications = [.. sources.GetValueOrDefault("TOASTER") ?? []];
+        }
+
+        /// <summary>Records the elapsed time of a notification startup operation, including failed attempts.</summary>
+        /// <param name="operation">Diagnostic name of the operation being measured.</param>
+        /// <param name="start">Starts the operation after the timer begins.</param>
+        /// <returns>A task that propagates the operation's completion, cancellation or failure.</returns>
+        private async Task MeasureStartupAsync(string operation, Func<Task> start)
+        {
+            var started = Stopwatch.GetTimestamp();
+            try
+            {
+                await start();
+            }
+            finally
+            {
+                _logger.LogInformation("Notification startup {Operation} took {ElapsedMs} ms.",
+                    operation, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            }
+        }
+
+        /// <summary>Starts SignalR and loads notification preferences concurrently while restoring user stamps in the background.</summary>
         /// <param name="scope">Scope supplying resource services used by the notification connection.</param>
         /// <param name="http">HTTP transport used to access the AMI API.</param>
         /// <param name="navigationManager">Navigation service used to resolve the notification hub address.</param>
-        /// <returns>A task that completes after connection startup and initial preference refresh have been attempted.</returns>
+        /// <returns>A task that completes after the connection attempt. Preference validation continues in the background.</returns>
         public async Task StartAsync(IServiceScope scope,
             HttpClient http,
             NavigationManager navigationManager)
@@ -697,6 +721,9 @@ namespace Gurux.DLMS.AMI.Client
                     {
                         await RefreshNotificationsAsync(http);
                     };
+                    var connection = MeasureStartupAsync("SignalR", () => _hubConnection.StartAsync());
+                    _startupCancellation = new CancellationTokenSource();
+                    _ = RefreshStartupPreferencesAsync(http, _startupCancellation.Token);
                     try
                     {
                         //Get user stamps.
@@ -729,14 +756,13 @@ namespace Gurux.DLMS.AMI.Client
                     catch (Exception)
                     {
                     }
-                    // Connect first: a slow preferences API must not prevent SignalR delivery.
-                    await _hubConnection.StartAsync();
-                    await RefreshNotificationsAsync(http);
+                    await connection;
                 }
             }
             catch (Exception ex) when (!_disposed)
             {
                 _logger.LogError(ex, "Unable to start the notification connection.");
+                CancelStartupPreferences();
                 var failed = _hubConnection;
                 _hubConnection = null;
                 if (failed != null)
@@ -758,6 +784,7 @@ namespace Gurux.DLMS.AMI.Client
             {
                 if (_hubConnection != null)
                 {
+                    CancelStartupPreferences();
                     var connection = _hubConnection;
                     _hubConnection = null;
                     await connection.DisposeAsync();

@@ -148,12 +148,6 @@
             }
             <GXContextMenuItem Text="@Properties.Resources.Edit" Id="edit" OnClick="@OnEdit" Policy="@GXModulePolicies.Edit">
             </GXContextMenuItem>
-            @if (IsInstalled(table?.Active))
-            {
-                <AuthorizeView Roles="@GXRoles.Admin" Policy="@GXModulePolicies.Edit" Context="anonymousAccessAuthorization">
-                    <GXContextMenuItem Text="@Properties.Resources.ModuleAnonymousAccess" Id="anonymous-access" OnClick="OnAnonymousAccessAsync" />
-                </AuthorizeView>
-            }
             <GXContextMenuItem Text="@Properties.Resources.Remove" Id="remove" OnClick="@OnRemove"
                              Policy="@GXModulePolicies.Delete"></GXContextMenuItem>
         </MenuContent>
@@ -184,7 +178,16 @@
                     <GXInputDropdown TValue="Guid" class="form-select form-select-sm" Value="@_selectedVersions.GetValueOrDefault(module.Id, _versions.GetValueOrDefault(module.Id)?.FirstOrDefault(v => v.Installable)?.Id ?? Guid.Empty)" Disabled="@(!_versions.GetValueOrDefault(module.Id)?.Any(v => v.Installable) ?? true)" ValueChanged="@(value => SelectCatalogVersion(module.Id, value))" Items="@CatalogVersionItems(module.Id)" Formatter="@(value => CatalogVersionLabel(module, value))" RememberValue="false" />
                 }
             </GXTd>
-            <GXTd Id="Status">@(HasNewerRelease(module, module.AvailableVersion) ? Properties.Resources.UpdatesUpdateAvailable : GXModulePresentation.For(module).Installation)</GXTd>
+            <GXTd Id="Status">
+                @if (HasNewerRelease(module, module.AvailableVersion))
+                {
+                    <span class="badge bg-info text-dark">@Properties.Resources.UpdatesUpdateAvailable</span>
+                }
+                else
+                {
+                    @GXModulePresentation.For(module).Installation
+                }
+            </GXTd>
             <GXTd Id="Enabled">@GXModulePresentation.For(module).Enabled</GXTd>
             <GXTd Id="RuntimeState">@GXModulePresentation.For(module).Runtime</GXTd>
             <GXTd Id="CreationTime">@ResourceStorage.DateTimeOffsetToString(module.CreationTime)</GXTd>
@@ -528,23 +531,6 @@
     protected Gurux.DLMS.AMI.Client.Helpers.ModuleRemovalDialog? DeleteConfirmation;
     /// <summary>Reviews administrator approval for the selected module's declared anonymous routes.</summary>
     private ModuleAnonymousAccessDialog? _anonymousAccessDialog;
-
-    /// <summary>Opens the anonymous access settings for the currently selected installed module.</summary>
-    /// <returns>A task completing after the declarations have been loaded into the review dialog.</returns>
-    private async Task OnAnonymousAccessAsync()
-    {
-        try
-        {
-            if (table?.Active != null && _anonymousAccessDialog != null)
-            {
-                await _anonymousAccessDialog.ShowAsync(table.Active.Id);
-            }
-        }
-        catch (Exception error)
-        {
-            _notificationService?.ReportError(error, "Modules.AnonymousAccess");
-        }
-    }
 
     /// <summary>
     /// Table reference.

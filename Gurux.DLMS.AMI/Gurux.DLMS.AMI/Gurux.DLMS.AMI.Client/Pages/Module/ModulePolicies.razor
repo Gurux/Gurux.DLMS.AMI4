@@ -29,10 +29,41 @@
 
 @using Gurux.DLMS.AMI.Shared.DTOs
 @using Gurux.DLMS.AMI.Shared.Enums
+@inject IServiceProvider Services
 
 <ModuleGeneral Active="@Active" Action="@Action" Id="@Id" PoliciesOnly="true" />
 
+@if (Action != CrudAction.Delete && !string.IsNullOrWhiteSpace(Active?.Id))
+{
+    <AuthorizeView Roles="@GXRoles.Admin" Policy="@GXModulePolicies.Edit">
+        <button type="button" class="btn btn-outline-primary mt-3" @onclick="ShowAnonymousAccessAsync">
+            @Properties.Resources.ModuleAnonymousAccess
+        </button>
+        <ModuleAnonymousAccessDialog @key="Active.Id" @ref="_anonymousAccessDialog" />
+    </AuthorizeView>
+}
+
 @code {
+    /// <summary>Dialog scoped to the module currently displayed in the policy editor.</summary>
+    private ModuleAnonymousAccessDialog? _anonymousAccessDialog;
+
+    /// <summary>Loads the active module's declarations for administrator review.</summary>
+    /// <returns>A task completing after the dialog opens or a loading error is reported.</returns>
+    private async Task ShowAnonymousAccessAsync()
+    {
+        if (_anonymousAccessDialog != null && Active != null)
+        {
+            try
+            {
+                await _anonymousAccessDialog.ShowAsync(Active.Id);
+            }
+            catch (Exception error)
+            {
+                Services.GetService<IGXNotificationService>()?.ReportError(error, "Modules.AnonymousAccess");
+            }
+        }
+    }
+
     [Parameter, EditorRequired] public GXModule? Active { get; set; }
     [Parameter, EditorRequired] public CrudAction Action { get; set; }
     [Parameter] public string? Id { get; set; }

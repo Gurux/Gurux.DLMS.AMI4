@@ -46,6 +46,18 @@ namespace Gurux.DLMS.AMI.Server.Controllers
     {
         private readonly IUserPropertiesRepository _userSettingRepository = userSettingRepository;
 
+        /// <summary>Reads the signed-in user's maximum number of simultaneous toast notifications.</summary>
+        /// <param name="cancellationToken">Cancels the user property lookup.</param>
+        /// <returns>The positive limit or its default of 20, or HTTP 304 for a current cached value.</returns>
+        [HttpGet("ToasterMaxCount")]
+        [Authorize(Policy = GXUserPropertiesPolicies.View)]
+        public async Task<IActionResult> ToasterMaxCount(CancellationToken cancellationToken)
+        {
+            var item = await _userSettingRepository.ReadAsync("Ami.Toaster.MaxCount", null, cancellationToken, null);
+            var limit = int.TryParse(item?.Value, out var count) && count > 0 ? count : 20;
+            return Internal.GXNotificationPreferenceResponse.Create(HttpContext, item?.Updated ?? item?.CreationTime, limit);
+        }
+
         /// <summary>
         /// Get user settings.
         /// </summary>

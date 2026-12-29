@@ -27,12 +27,46 @@
 
 using Gurux.DLMS.AMI.Client.Rest;
 using Gurux.DLMS.AMI.Module.Enums;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 
 namespace Gurux.DLMS.AMI.Server.Module;
 
 /// <summary>Manages generation-checked administrator approvals for module-declared anonymous endpoints.</summary>
 public sealed partial class GXModuleRuntime
 {
+    /// <summary>Lists explicit method declarations without mandatory authorization metadata.</summary>
+    /// <param name="endpoint">Original endpoint published by a module data source.</param>
+    /// <returns>Reviewable method and route pairs, or an empty sequence for protected or unbounded routes.</returns>
+    private static IEnumerable<string> AnonymousSourceRoutes(Endpoint endpoint)
+    {
+        if (endpoint is not RouteEndpoint route || string.IsNullOrWhiteSpace(route.RoutePattern.RawText) ||
+            endpoint.Metadata.GetMetadata<IAllowAnonymous>() == null ||
+            endpoint.Metadata.Any(item => item is IAuthorizeData or AuthorizationPolicy or IAuthorizationRequirementData) ||
+            endpoint.Metadata.GetMetadata<IHttpMethodMetadata>() is not { HttpMethods.Count: > 0 } methods)
+        {
+            yield break;
+        }
+        foreach (var method in methods.HttpMethods)
+        {
+            yield return method.ToUpperInvariant() + " /" + route.RoutePattern.RawText.TrimStart('/');
+        }
+    }
+
+    /// <summary>Rechecks approval at dispatch so an old routing snapshot cannot retain revoked access.</summary>
+    /// <param name="id">Active module identity.</param>
+    /// <param name="endpoint">Original declaration from the active data source.</param>
+    /// <param name="method">HTTP method being dispatched.</param>
+    /// <returns>True when the module and host both allow this method without signing in.</returns>
+    private bool SourceAllowsAnonymous(string id, Endpoint endpoint, string method)
+    {
+        var prefix = method.ToUpperInvariant() + " ";
+        return AnonymousSourceRoutes(endpoint).Any(key => key.StartsWith(prefix, StringComparison.Ordinal) &&
+            (_anonymousAccess?.IsApproved(id, key) == true || configuration.GetSection("Modules:AnonymousEndpoints")
+                .GetChildren().Any(item => string.Equals(item.Value, key, StringComparison.Ordinal))));
+    }
+
     /// <summary>Reads the active generation's anonymous declarations and effective host approval sources.</summary>
     /// <param name="moduleId">Stable identity of the active module to review.</param>
     /// <returns>A detached snapshot suitable for administrator review and generation-checked approval.</returns>
@@ -47,6 +81,7 @@ public sealed partial class GXModuleRuntime
             }
             var endpoints = entry.Endpoints.Where(endpoint => endpoint.IsAnonymous && endpoint.Policies.Count == 0)
                 .SelectMany(endpoint => endpoint.Methods.Select(method => method.ToUpperInvariant() + " /api/modules/" + entry.Manifest.Id + "/" + endpoint.Pattern.Trim('/')))
+                .Concat(entry.OwnedEndpoints.Values.SelectMany(AnonymousSourceRoutes))
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
             var configured = configuration.GetSection("Modules:AnonymousEndpoints").GetChildren().Select(item => item.Value).ToHashSet(StringComparer.Ordinal);
             return new GXModuleAnonymousEndpoints
@@ -85,7 +120,8 @@ public sealed partial class GXModuleRuntime
             {
                 throw new InvalidOperationException(Properties.Resources.ModuleAnonymousEndpointsChanged);
             }
-            await _anonymousAccess.SetAsync(current.ModuleId, request.ApprovedEndpoints, token);
+            var approved = current.Endpoints.Intersect(request.ApprovedEndpoints, StringComparer.Ordinal).ToArray();
+            await _anonymousAccess.SetReviewedAsync(current.ModuleId, approved, token);
             result = GetAnonymousEndpoints(request.ModuleId);
         }
         finally
